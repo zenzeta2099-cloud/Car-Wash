@@ -1,0 +1,6 @@
+{
+  "name": "Chamak",
+  "description": "Doorstep car wash, monsoon underbody protection, and studio detailing booking app for India with saved vehicle garages, GST receipts, and live wash tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
