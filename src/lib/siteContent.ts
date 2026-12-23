@@ -1,5 +1,7 @@
-import { SERVICES, STUDIO_GARAGES } from './catalog';
+import { MEMBERSHIP_PLANS, SERVICES, STUDIO_GARAGES } from './catalog';
 import type {
+  MembershipPlan,
+  MembershipPlanRecord,
   PublicServiceRecord,
   ServiceDefinition,
   ServiceId,
@@ -9,6 +11,7 @@ import type {
 
 export type SiteContentInput = Omit<SiteContent, 'updatedAt'>;
 export type PublicServiceInput = Omit<PublicServiceRecord, 'id' | 'updatedAt'> & { id?: string };
+export type MembershipPlanInput = Omit<MembershipPlanRecord, 'id' | 'updatedAt'> & { id?: string };
 export type StudioGarageInput = Omit<StudioGarage, 'id'> & { id?: string };
 
 export const DEFAULT_SITE_CONTENT: SiteContentInput = {
@@ -83,6 +86,40 @@ export function defaultServiceSeeds(): (Omit<PublicServiceRecord, 'updatedAt'>)[
     priceSuvMpv: s.prices.suv_mpv,
     priceLuxury: s.prices.luxury,
     sortOrder: idx + 1,
+  }));
+}
+
+export function recordToMembershipPlan(rec: MembershipPlanRecord): MembershipPlan {
+  return {
+    id: rec.id,
+    name: rec.name,
+    audience: rec.audience,
+    description: rec.description,
+    monthlyPrice: rec.monthlyPrice,
+    validityPeriod: rec.validityPeriod,
+    billingSuffix: rec.billingSuffix,
+    washesPerMonth: rec.washesPerMonth,
+    features: rec.features,
+    recommended: rec.recommended,
+    isActive: rec.isActive,
+    sortOrder: rec.sortOrder,
+  };
+}
+
+export function defaultPlanSeeds(): Omit<MembershipPlanRecord, 'updatedAt'>[] {
+  return MEMBERSHIP_PLANS.map((p, idx) => ({
+    id: p.id,
+    name: p.name,
+    audience: p.audience,
+    description: p.description || '',
+    monthlyPrice: p.monthlyPrice,
+    validityPeriod: p.validityPeriod || 'Monthly (30 days)',
+    billingSuffix: p.billingSuffix || '/ month',
+    washesPerMonth: p.washesPerMonth,
+    features: p.features,
+    recommended: Boolean(p.recommended),
+    isActive: p.isActive !== false,
+    sortOrder: p.sortOrder ?? idx + 1,
   }));
 }
 

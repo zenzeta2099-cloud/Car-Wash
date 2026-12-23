@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   CalendarDays,
   Check,
@@ -35,6 +35,7 @@ interface ConfirmedBookingBannerData {
   garageName: string;
   area: string;
   city: string;
+  state?: string;
   slotDate: string;
   slotTime: SlotTime;
   status: BookingStatus;
@@ -49,6 +50,9 @@ interface BookingsViewProps {
   isSignedIn: boolean;
   isAdmin: boolean;
   adminMode: boolean;
+  activeSubTab?: 'new' | 'history';
+  onChangeSubTab?: (tab: 'new' | 'history') => void;
+  bookWashNode?: ReactNode;
   confirmedBooking?: ConfirmedBookingBannerData | null;
   initialSearchQuery?: string;
   onSearchQueryChange?: (q: string) => void;
@@ -157,7 +161,8 @@ function InvoiceModal({ booking, onClose }: { booking: Booking; onClose: () => v
           <div className="col-span-2">
             <dt className="text-zinc-500 mb-0.5">Service Location</dt>
             <dd className="text-zinc-700">
-              {booking.address}, {booking.area}, {booking.city} — {booking.pincode}
+              {booking.address}, {booking.area}, {booking.city}
+              {booking.state ? `, ${booking.state}` : ''} — {booking.pincode}
             </dd>
           </div>
         </dl>
@@ -217,6 +222,9 @@ export function BookingsView({
   isSignedIn,
   isAdmin,
   adminMode,
+  activeSubTab = 'history',
+  onChangeSubTab,
+  bookWashNode,
   confirmedBooking,
   initialSearchQuery = '',
   onSearchQueryChange,
@@ -279,6 +287,7 @@ export function BookingsView({
         b.plateNumber.toLowerCase().includes(q) ||
         b.vehicleLabel.toLowerCase().includes(q) ||
         b.city.toLowerCase().includes(q) ||
+        (b.state || '').toLowerCase().includes(q) ||
         b.area.toLowerCase().includes(q) ||
         b.garageName.toLowerCase().includes(q) ||
         b.customerName.toLowerCase().includes(q)
@@ -383,25 +392,37 @@ export function BookingsView({
     .filter((b) => b.status === 'completed')
     .reduce((sum, b) => sum + b.totalAmount, 0);
 
+  const isBookView = Boolean(bookWashNode && activeSubTab === 'new');
+
   return (
-    <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12">
-      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+    <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-8 sm:py-10">
+      <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-6">
         <div>
           <p className="text-xs font-semibold text-[#C80600] mb-1.5">
-            {adminMode && isAdmin ? 'Operations Console' : 'My Bookings'}
+            {isBookView
+              ? 'Book Wash & Bookings'
+              : adminMode && isAdmin
+                ? 'Operations Console'
+                : 'Book Wash & Bookings'}
           </p>
-          <h2 className="font-display text-3xl font-bold text-[#0A0A0C] tracking-tight">
-            {adminMode && isAdmin ? 'All customer wash orders' : 'Wash schedule & history'}
+          <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0A0A0C] tracking-tight">
+            {isBookView
+              ? 'Schedule a doorstep or studio wash'
+              : adminMode && isAdmin
+                ? 'All customer wash orders'
+                : 'Wash schedule & history'}
           </h2>
           <p className="text-sm text-zinc-600 mt-1">
-            {adminMode && isAdmin
-              ? `${allBookings.length} total bookings · ${formatINR(revenueTotal)} completed INR value`
-              : 'Reschedule free for monsoon showers or open any GST receipt.'}
+            {isBookView
+              ? 'Enter your 6-digit PIN code to fetch State and City options, pick a garage, and get an instant Booking ID.'
+              : adminMode && isAdmin
+                ? `${allBookings.length} total bookings · ${formatINR(revenueTotal)} completed INR value`
+                : 'Track live booking status, reschedule free for monsoon showers, or open any GST receipt.'}
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
-          {isAdmin && (
+        <div className="flex flex-wrap items-center gap-3">
+          {!isBookView && isAdmin && (
             <button
               type="button"
               onClick={() => onToggleAdminMode(!adminMode)}
@@ -415,15 +436,57 @@ export function BookingsView({
               <span>{adminMode ? 'My Personal View' : 'Operations Console'}</span>
             </button>
           )}
-          <button
-            type="button"
-            onClick={onBookNew}
-            className="px-4 py-2 text-xs font-semibold text-white bg-[#DC0600] hover:bg-[#B80500] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-          >
-            New Booking
-          </button>
+          {!bookWashNode && (
+            <button
+              type="button"
+              onClick={onBookNew}
+              className="px-4 py-2 text-xs font-semibold text-white bg-[#DC0600] hover:bg-[#B80500] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+            >
+              New Booking
+            </button>
+          )}
         </div>
       </div>
+
+      {bookWashNode && onChangeSubTab && (
+        <div
+          role="tablist"
+          aria-label="Book Wash and Bookings views"
+          className="inline-flex p-1 bg-zinc-200/80 rounded-xl gap-1 mb-6"
+        >
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'new'}
+            onClick={() => onChangeSubTab('new')}
+            className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+              activeSubTab === 'new'
+                ? 'bg-white text-[#0A0A0C] shadow-sm'
+                : 'text-zinc-600 hover:text-[#0A0A0C]'
+            }`}
+          >
+            Book a Wash
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSubTab === 'history'}
+            onClick={() => onChangeSubTab('history')}
+            className={`px-4 py-2 text-xs sm:text-sm font-semibold rounded-lg transition-colors whitespace-nowrap cursor-pointer ${
+              activeSubTab === 'history'
+                ? 'bg-white text-[#0A0A0C] shadow-sm'
+                : 'text-zinc-600 hover:text-[#0A0A0C]'
+            }`}
+          >
+            My Bookings ({sourceList.length})
+          </button>
+        </div>
+      )}
+
+      {isBookView ? (
+        bookWashNode
+      ) : (
+        <>
 
       {confirmedBooking && (
         <div
@@ -480,6 +543,7 @@ export function BookingsView({
                     <MapPin className="w-3.5 h-3.5 text-[#C80600] shrink-0" />
                     <span className="truncate">
                       {confirmedBooking.garageName} · {confirmedBooking.area}, {confirmedBooking.city}
+                      {confirmedBooking.state ? `, ${confirmedBooking.state}` : ''}
                     </span>
                   </dd>
                 </div>
@@ -591,7 +655,7 @@ export function BookingsView({
           {sourceList.length === 0 && (
             <button
               type="button"
-              onClick={onBookNew}
+              onClick={() => (onChangeSubTab ? onChangeSubTab('new') : onBookNew())}
               className="px-5 py-2.5 text-sm font-semibold text-white bg-[#DC0600] hover:bg-[#B80500] rounded-lg transition-colors cursor-pointer"
             >
               Book a Wash
@@ -649,7 +713,8 @@ export function BookingsView({
                     </p>
                     <p className="text-xs text-zinc-500 mt-1.5">
                       {b.garageName ? `${b.garageName} · ` : ''}
-                      {b.address}, {b.area}, {b.city} — {b.pincode}
+                      {b.address}, {b.area}, {b.city}
+                      {b.state ? `, ${b.state}` : ''} — {b.pincode}
                     </p>
                     {adminMode && isAdmin && (
                       <p className="text-xs text-zinc-600 mt-1">
@@ -1006,6 +1071,8 @@ export function BookingsView({
             );
           })}
         </div>
+      )}
+        </>
       )}
 
       {invoiceBooking && (

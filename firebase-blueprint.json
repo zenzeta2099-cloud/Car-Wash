@@ -12,12 +12,12 @@
         "altPhone": { "type": "string", "maxLength": 15 },
         "customerType": { "type": "string", "enum": ["residential", "society", "commercial"] },
         "gstin": { "type": "string", "maxLength": 15 },
-        "defaultCity": { "type": "string", "enum": ["Bengaluru", "Mumbai", "Delhi NCR", "Pune", "Hyderabad", "Chennai"] },
+        "defaultCity": { "type": "string", "minLength": 2, "maxLength": 60 },
         "defaultArea": { "type": "string", "maxLength": 80 },
         "defaultAddress": { "type": "string", "maxLength": 240 },
         "defaultPincode": { "type": "string", "maxLength": 6 },
         "isRegistered": { "type": "boolean" },
-        "membershipPlan": { "type": "string", "enum": ["none", "spark", "monsoon", "studio"] },
+        "membershipPlan": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "notifyBookingConfirm": { "type": "boolean" },
         "notifyWasherAssigned": { "type": "boolean" },
         "notifyWashProgress": { "type": "boolean" },
@@ -99,11 +99,12 @@
         "vehicleLabel": { "type": "string", "minLength": 1, "maxLength": 100 },
         "plateNumber": { "type": "string", "minLength": 6, "maxLength": 16, "pattern": "^[A-Z]{2}[ -]?[0-9]{1,2}[ -]?[A-Z]{0,3}[ -]?[0-9]{4}$" },
         "vehicleType": { "type": "string", "enum": ["hatchback", "sedan", "compact_suv", "suv_mpv", "luxury"] },
-        "serviceId": { "type": "string", "enum": ["waterless_express", "snow_foam", "monsoon_underbody", "interior_steam", "hard_water_clarity", "ceramic_shield"] },
+        "serviceId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "serviceName": { "type": "string", "minLength": 1, "maxLength": 80 },
         "mode": { "type": "string", "enum": ["doorstep", "studio"] },
         "addOns": { "type": "array", "description": "Selected add-on service IDs (maximum 6)." },
-        "city": { "type": "string", "enum": ["Bengaluru", "Mumbai", "Delhi NCR", "Pune", "Hyderabad", "Chennai"] },
+        "state": { "type": "string", "maxLength": 60 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 60 },
         "area": { "type": "string", "minLength": 2, "maxLength": 80 },
         "address": { "type": "string", "minLength": 5, "maxLength": 240 },
         "pincode": { "type": "string", "minLength": 6, "maxLength": 6, "pattern": "^[1-9][0-9]{5}$" },
@@ -258,6 +259,29 @@
         "priceHatchback", "priceSedan", "priceCompactSuv", "priceSuvMpv", "priceLuxury", "sortOrder", "updatedAt"
       ]
     },
+    "MembershipPlanRecord": {
+      "title": "MembershipPlanRecord",
+      "description": "Admin-managed membership or wash care plan displayed across the Plans modules and customer profiles.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "audience": { "type": "string", "maxLength": 120 },
+        "description": { "type": "string", "maxLength": 400 },
+        "monthlyPrice": { "type": "number" },
+        "validityPeriod": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "billingSuffix": { "type": "string", "minLength": 1, "maxLength": 30 },
+        "washesPerMonth": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "features": { "type": "array", "description": "Bounded list (max 10) of plan feature highlights." },
+        "recommended": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "name", "audience", "description", "monthlyPrice", "validityPeriod", "billingSuffix",
+        "washesPerMonth", "features", "recommended", "isActive", "sortOrder", "updatedAt"
+      ]
+    },
     "StudioGarage": {
       "title": "StudioGarage",
       "description": "Admin-managed Evolution studio or partner garage location displayed on Contact Us and Garages views.",
@@ -321,6 +345,10 @@
     "/services/{serviceId}": {
       "schema": { "$ref": "#/entities/PublicServiceRecord" },
       "description": "Admin-only editable wash service catalog readable by public."
+    },
+    "/plans/{planId}": {
+      "schema": { "$ref": "#/entities/MembershipPlanRecord" },
+      "description": "Admin-only editable membership plans readable by public."
     },
     "/studioGarages/{garageId}": {
       "schema": { "$ref": "#/entities/StudioGarage" },

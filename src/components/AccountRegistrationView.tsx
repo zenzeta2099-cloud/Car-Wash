@@ -19,7 +19,7 @@ export interface RegistrationPayload {
   altPhone: string;
   customerType: CustomerType;
   gstin: string;
-  defaultCity: IndianCity;
+  defaultCity: string;
   defaultArea: string;
   defaultAddress: string;
   defaultPincode: string;
@@ -59,7 +59,7 @@ export function AccountRegistrationView({
     userProfile?.customerType || 'society',
   );
   const [gstin, setGstin] = useState(userProfile?.gstin || '');
-  const [defaultCity, setDefaultCity] = useState<IndianCity>(
+  const [defaultCity, setDefaultCity] = useState<string>(
     userProfile?.defaultCity || 'Bengaluru',
   );
   const [defaultArea, setDefaultArea] = useState(
@@ -74,16 +74,19 @@ export function AccountRegistrationView({
 
   useEffect(() => {
     if (!userProfile) return;
+    const cityKey = (userProfile.defaultCity in INDIAN_CITIES
+      ? userProfile.defaultCity
+      : 'Bengaluru') as IndianCity;
     setDisplayName(userProfile.displayName || '');
     setPhone(userProfile.phone || '');
     setAltPhone(userProfile.altPhone || '');
     setCustomerType(userProfile.customerType || 'society');
     setGstin(userProfile.gstin || '');
     setDefaultCity(userProfile.defaultCity || 'Bengaluru');
-    setDefaultArea(userProfile.defaultArea || INDIAN_CITIES[userProfile.defaultCity || 'Bengaluru'].areas[0]);
+    setDefaultArea(userProfile.defaultArea || INDIAN_CITIES[cityKey].areas[0]);
     setDefaultAddress(userProfile.defaultAddress || '');
     setDefaultPincode(
-      userProfile.defaultPincode || INDIAN_CITIES[userProfile.defaultCity || 'Bengaluru'].samplePincode,
+      userProfile.defaultPincode || INDIAN_CITIES[cityKey].samplePincode,
     );
   }, [userProfile]);
 
@@ -110,10 +113,13 @@ export function AccountRegistrationView({
     );
   }
 
-  function handleCityChange(city: IndianCity) {
+  function handleCityChange(city: string) {
     setDefaultCity(city);
-    setDefaultArea(INDIAN_CITIES[city].areas[0]);
-    setDefaultPincode(INDIAN_CITIES[city].samplePincode);
+    if (city in INDIAN_CITIES) {
+      const cityKey = city as IndianCity;
+      setDefaultArea(INDIAN_CITIES[cityKey].areas[0]);
+      setDefaultPincode(INDIAN_CITIES[cityKey].samplePincode);
+    }
   }
 
   async function handleSubmit(e: FormEvent) {
@@ -305,9 +311,12 @@ export function AccountRegistrationView({
               <select
                 id="reg-city"
                 value={defaultCity}
-                onChange={(e) => handleCityChange(e.target.value as IndianCity)}
+                onChange={(e) => handleCityChange(e.target.value)}
                 className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
               >
+                {!CITY_LIST.includes(defaultCity as IndianCity) && (
+                  <option value={defaultCity}>{defaultCity}</option>
+                )}
                 {CITY_LIST.map((c) => (
                   <option key={c} value={c}>
                     {c}
@@ -331,7 +340,7 @@ export function AccountRegistrationView({
                 className="w-full px-3 py-2 text-sm border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
               />
               <datalist id="reg-city-areas">
-                {INDIAN_CITIES[defaultCity].areas.map((a) => (
+                {(INDIAN_CITIES[defaultCity as IndianCity]?.areas ?? []).map((a) => (
                   <option key={a} value={a} />
                 ))}
               </datalist>

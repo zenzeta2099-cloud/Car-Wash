@@ -1,5 +1,5 @@
-import { useEffect, useState, type FormEvent } from 'react';
-import { Check, Plus } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { Check, Loader2, MapPin, Plus, RefreshCw } from 'lucide-react';
 import {
   ADD_ONS,
   CITY_LIST,
@@ -14,11 +14,17 @@ import {
   calculateBookingTotals,
   formatINR,
 } from '../lib/catalog';
+import {
+  getAreasForLocation,
+  getCitiesForState,
+  lookupIndianPincode,
+  type PincodeLookupResult,
+} from '../lib/pincode';
 import type {
   FuelType,
   Garage,
-  IndianCity,
   PaymentMethod,
+  ServiceDefinition,
   ServiceId,
   ServiceMode,
   SlotTime,
@@ -52,7 +58,8 @@ export interface CreateBookingPayload {
   serviceName: string;
   mode: ServiceMode;
   addOns: string[];
-  city: IndianCity;
+  state: string;
+  city: string;
   area: string;
   address: string;
   pincode: string;
@@ -79,9 +86,21 @@ interface BookingFlowProps {
   onSignIn: () => void;
   onQuickAddVehicle: (input: VehicleInput) => Promise<Vehicle>;
   onCreateBooking: (payload: CreateBookingPayload) => Promise<void>;
+  services?: ServiceDefinition[];
+  gstRatePercent?: number;
+  embedded?: boolean;
 }
 
 const UPCOMING_DATES = getUpcomingDates(7);
+
+const DEFAULT_STATE_FOR_CITY: Record<string, string> = {
+  Bengaluru: 'Karnataka',
+  Mumbai: 'Maharashtra',
+  'Delhi NCR': 'Delhi',
+  Pune: 'Maharashtra',
+  Hyderabad: 'Telangana',
+  Chennai: 'Tamil Nadu',
+};
 
 export function BookingFlow({
   garages,
@@ -96,25 +115,41 @@ export function BookingFlow({
   onSignIn,
   onQuickAddVehicle,
   onCreateBooking,
+  services = SERVICES,
+  gstRatePercent = 18,
+  embedded = false,
 }: BookingFlowProps) {
+  const servicesList = services.length > 0 ? services : SERVICES;
   const [selectedGarageId, setSelectedGarageId] = useState<string>(
     initialGarageId || garages.find((g) => g.isDefault)?.id || garages[0]?.id || '',
   );
   const [selectedVehicleId, setSelectedVehicleId] = useState<string>(initialVehicleId || '');
   const [previewTier, setPreviewTier] = useState<VehicleType>(initialVehicleType);
-  const [serviceId, setServiceId] = useState<ServiceId>(initialServiceId);
+  const [serviceId, setServiceId] = useState<ServiceId>(
+    () => (servicesList.some((s) => s.id === initialServiceId) ? initialServiceId : servicesList[0].id),
+  );
   const [mode, setMode] = useState<ServiceMode>(() => {
-    const svc = SERVICES.find((s) => s.id === initialServiceId) ?? SERVICES[0];
+    const svc = servicesList.find((s) => s.id === initialServiceId) ?? servicesList[0];
     return svc.modes.includes('doorstep') ? 'doorstep' : 'studio';
   });
   const [selectedAddOns, setSelectedAddOns] = useState<string[]>([]);
 
-  const [city, setCity] = useState<IndianCity>(userProfile?.defaultCity || 'Bengaluru');
-  const [area, setArea] = useState(userProfile?.defaultArea || INDIAN_CITIES.Bengaluru.areas[0]);
-  const [address, setAddress] = useState(userProfile?.defaultAddress || '');
+  const initialCity = userProfile?.defaultCity || 'Bengaluru';
   const [pincode, setPincode] = useState(
     userProfile?.defaultPincode || INDIAN_CITIES.Bengaluru.samplePincode,
   );
+  const [locationState, setLocationState] = useState(
+    DEFAULT_STATE_FOR_CITY[initialCity] || '',
+  );
+  const [city, setCity] = useState<string>(initialCity);
+  const [area, setArea] = useState(userProfile?.defaultArea || INDIAN_CITIES.Bengaluru.areas[0]);
+  const [address, setAddress] = useState(userProfile?.defaultAddress || '');
+  const [pinLookup, setPinLookup] = useState<PincodeLookupResult | null>(null);
+  const [pinLoading, setPinLoading] = useState(false);
+  const [pinError, setPinError] = useState('');
+  const [manualLocationMode, setManualLocationMode] = useState(false);
+  const lookupAbortRef = useRef<AbortController | null>(null);
+  const lastLookedUpPinRef = useRef<string>('');
   const [customerName, setCustomerName] = useState(
     userProfile?.displayName || userDisplayName || '',
   );
@@ -142,13 +177,29 @@ export function BookingFlow({
 
   // Sync preselected service / vehicle props when user clicks from Services or Garage
   useEffect(() => {
-    setServiceId(initialServiceId);
-    const svc = SERVICES.find((s) => s.id === initialServiceId) ?? SERVICES[0];
-    if (!svc.modes.includes(mode)) {
-      setMode(svc.modes[0]);
+    const matched = servicesList.find((s) => s.id === initialServiceId) ?? servicesList[0];
+    setServiceId(matched.id);
+    if (!matched.modes.includes(mode)) {
+      setMode(matched.modes[0]);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialServiceId]);
+
+  useEffect(() => {
+    if (!servicesList.some((s) => s.id === serviceId)) {
+      const fallback = servicesList[0];
+      setServiceId(fallback.id);
+      if (!fallback.modes.includes(mode)) {
+        setMode(fallback.modes[0]);
+      }
+    } else {
+      const current = servicesList.find((s) => s.id === serviceId);
+      if (current && !current.modes.includes(mode)) {
+        setMode(current.modes[0]);
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [servicesList]);
 
   useEffect(() => {
     if (initialGarageId && garages.some((g) => g.id === initialGarageId)) {
@@ -195,24 +246,123 @@ export function BookingFlow({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [userProfile, userDisplayName]);
 
-  const activeService = SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
+  const activeService = servicesList.find((s) => s.id === serviceId) ?? servicesList[0];
   const selectedVehicle = vehicles.find((v) => v.id === selectedVehicleId) ?? null;
   const effectiveTier: VehicleType = selectedVehicle?.vehicleType ?? previewTier;
-  const totals = calculateBookingTotals(serviceId, effectiveTier, mode, selectedAddOns);
+  const totals = calculateBookingTotals(
+    activeService.id,
+    effectiveTier,
+    mode,
+    selectedAddOns,
+    servicesList,
+    gstRatePercent,
+  );
   const addOnDuration = selectedAddOns.reduce((sum, id) => {
     const found = ADD_ONS.find((a) => a.id === id);
     return sum + (found ? found.durationMinutes : 0);
   }, 0);
 
-  function handleCityChange(nextCity: IndianCity) {
+  const runPincodeLookup = useCallback(async (rawPin: string, preserveArea = false) => {
+    const cleanPin = rawPin.replace(/\D/g, '').slice(0, 6);
+    if (!isValidIndianPincode(cleanPin)) {
+      lookupAbortRef.current?.abort();
+      setPinLookup(null);
+      setPinError(cleanPin.length === 6 ? 'Enter a valid 6-digit Indian PIN code.' : '');
+      setPinLoading(false);
+      return;
+    }
+
+    lookupAbortRef.current?.abort();
+    const controller = new AbortController();
+    lookupAbortRef.current = controller;
+    setPinLoading(true);
+    setPinError('');
+
+    const { result, error } = await lookupIndianPincode(cleanPin, controller.signal);
+    if (controller.signal.aborted) return;
+
+    setPinLoading(false);
+    lastLookedUpPinRef.current = cleanPin;
+
+    if (error || !result) {
+      setPinLookup(null);
+      setPinError(error || 'Unable to retrieve locations for this PIN code.');
+      setManualLocationMode(true);
+      return;
+    }
+
+    setManualLocationMode(false);
+    setPinLookup(result);
+    const nextState = result.states[0] || '';
+    const stateCities = getCitiesForState(result, nextState);
+    const nextCity = stateCities[0] || result.cities[0] || '';
+    const areaOptions = getAreasForLocation(result, nextState, nextCity);
+
+    setLocationState(nextState);
     setCity(nextCity);
-    setArea(INDIAN_CITIES[nextCity].areas[0]);
-    setPincode(INDIAN_CITIES[nextCity].samplePincode);
+    if (!preserveArea || !areaOptions.length) {
+      setArea(areaOptions[0] || result.areas[0] || '');
+    } else {
+      setArea((prev) =>
+        areaOptions.some((a) => a.toLowerCase() === prev.trim().toLowerCase())
+          ? prev
+          : areaOptions[0],
+      );
+    }
+  }, []);
+
+  useEffect(() => {
+    const cleanPin = pincode.trim();
+    if (cleanPin.length === 6 && isValidIndianPincode(cleanPin)) {
+      if (lastLookedUpPinRef.current !== cleanPin) {
+        void runPincodeLookup(cleanPin, Boolean(area));
+      }
+    } else if (cleanPin.length < 6) {
+      lastLookedUpPinRef.current = '';
+      setPinLookup(null);
+      setPinError('');
+    }
+    return () => {
+      lookupAbortRef.current?.abort();
+    };
+  }, [pincode, area, runPincodeLookup]);
+
+  const stateOptions = useMemo(() => pinLookup?.states ?? [], [pinLookup]);
+  const cityOptions = useMemo(
+    () => (pinLookup ? getCitiesForState(pinLookup, locationState) : []),
+    [pinLookup, locationState],
+  );
+  const areaOptions = useMemo(
+    () => (pinLookup ? getAreasForLocation(pinLookup, locationState, city) : []),
+    [pinLookup, locationState, city],
+  );
+
+  function handleStateChange(nextState: string) {
+    setLocationState(nextState);
+    if (pinLookup) {
+      const nextCities = getCitiesForState(pinLookup, nextState);
+      const pickedCity = nextCities[0] || '';
+      setCity(pickedCity);
+      const nextAreas = getAreasForLocation(pinLookup, nextState, pickedCity);
+      if (nextAreas.length > 0) setArea(nextAreas[0]);
+    }
+  }
+
+  function handleCitySelect(nextCity: string) {
+    if (nextCity === '__manual__') {
+      setManualLocationMode(true);
+      return;
+    }
+    setCity(nextCity);
+    if (pinLookup) {
+      const nextAreas = getAreasForLocation(pinLookup, locationState, nextCity);
+      if (nextAreas.length > 0) setArea(nextAreas[0]);
+    }
   }
 
   function handleServiceChange(nextId: ServiceId) {
     setServiceId(nextId);
-    const svc = SERVICES.find((s) => s.id === nextId) ?? SERVICES[0];
+    const svc = servicesList.find((s) => s.id === nextId) ?? servicesList[0];
     if (!svc.modes.includes(mode)) {
       setMode(svc.modes[0]);
     }
@@ -312,6 +462,8 @@ export function BookingFlow({
 
     const cleanName = clampText(customerName, VALIDATION_LIMITS.NAME_MAX);
     const cleanPhone = normalizePhone(customerPhone);
+    const cleanState = clampText(locationState, VALIDATION_LIMITS.STATE_MAX);
+    const cleanCity = clampText(city, VALIDATION_LIMITS.CITY_MAX);
     const cleanArea = clampText(area, VALIDATION_LIMITS.AREA_MAX);
     const cleanAddress = clampText(address, VALIDATION_LIMITS.ADDRESS_MAX);
     const cleanPin = pincode.trim();
@@ -325,16 +477,20 @@ export function BookingFlow({
       setSubmitError('Enter a valid 10-digit Indian mobile number (e.g., +91 9876543210).');
       return;
     }
+    if (!isValidIndianPincode(cleanPin)) {
+      setSubmitError('Enter a valid 6-digit Indian PIN code.');
+      return;
+    }
+    if (cleanCity.length < VALIDATION_LIMITS.CITY_MIN) {
+      setSubmitError('Select or enter your city.');
+      return;
+    }
     if (cleanArea.length < VALIDATION_LIMITS.AREA_MIN) {
       setSubmitError('Select or enter your neighbourhood/locality.');
       return;
     }
     if (cleanAddress.length < VALIDATION_LIMITS.ADDRESS_MIN) {
       setSubmitError('Enter your full flat/society/street address for the detailer.');
-      return;
-    }
-    if (!isValidIndianPincode(cleanPin)) {
-      setSubmitError('Enter a valid 6-digit Indian PIN code.');
       return;
     }
 
@@ -362,7 +518,8 @@ export function BookingFlow({
         serviceName: activeService.name,
         mode,
         addOns: selectedAddOns.slice(0, VALIDATION_LIMITS.MAX_ADDONS),
-        city,
+        state: cleanState,
+        city: cleanCity,
         area: cleanArea,
         address: cleanAddress,
         pincode: cleanPin,
@@ -383,16 +540,18 @@ export function BookingFlow({
   }
 
   return (
-    <section className="max-w-[1200px] mx-auto px-4 sm:px-6 py-12">
-      <div className="mb-8">
-        <p className="text-xs font-semibold text-[#C80600] mb-1.5">Book a Wash</p>
-        <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#0A0A0C] tracking-tight">
-          Schedule your doorstep or studio slot
-        </h2>
-        <p className="text-sm text-zinc-600 mt-1.5">
-          Instant INR pricing with 18% GST breakup. Pay online preference or cash/UPI after wash.
-        </p>
-      </div>
+    <section className={embedded ? '' : 'max-w-[1200px] mx-auto px-4 sm:px-6 py-12'}>
+      {!embedded && (
+        <div className="mb-8">
+          <p className="text-xs font-semibold text-[#C80600] mb-1.5">Book a Wash</p>
+          <h2 className="font-display text-3xl sm:text-4xl font-bold text-[#0A0A0C] tracking-tight">
+            Schedule your doorstep or studio slot
+          </h2>
+          <p className="text-sm text-zinc-600 mt-1.5">
+            Instant INR pricing with 18% GST breakup. Pay online preference or cash/UPI after wash.
+          </p>
+        </div>
+      )}
 
       <form onSubmit={handleSubmitBooking} className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left column: Structured steps separated by hairlines */}
@@ -745,8 +904,8 @@ export function BookingFlow({
             </h3>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mb-5">
-              {SERVICES.map((svc) => {
-                const active = svc.id === serviceId;
+              {servicesList.map((svc) => {
+                const active = svc.id === activeService.id;
                 return (
                   <button
                     key={svc.id}
@@ -837,61 +996,185 @@ export function BookingFlow({
               3. Location, date & slot
             </h3>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
-              <div>
-                <label htmlFor="book-city" className="block text-xs font-medium text-zinc-700 mb-1.5">
-                  City
-                </label>
-                <select
-                  id="book-city"
-                  value={city}
-                  onChange={(e) => handleCityChange(e.target.value as IndianCity)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
-                >
-                  {CITY_LIST.map((c) => (
-                    <option key={c} value={c}>
-                      {c}
-                    </option>
-                  ))}
-                </select>
+            <div className="space-y-4 mb-5">
+              <div className="grid grid-cols-1 sm:grid-cols-12 gap-4 items-end">
+                <div className="sm:col-span-5">
+                  <label htmlFor="book-pin" className="block text-xs font-medium text-zinc-700 mb-1.5">
+                    PIN Code (auto-fills State &amp; City)
+                  </label>
+                  <div className="relative">
+                    <input
+                      id="book-pin"
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={6}
+                      required
+                      placeholder="Enter 6-digit PIN (e.g., 560038)"
+                      value={pincode}
+                      onChange={(e) => {
+                        const digits = e.target.value.replace(/\D/g, '').slice(0, 6);
+                        setPincode(digits);
+                        if (digits.length === 6) {
+                          lastLookedUpPinRef.current = '';
+                          void runPincodeLookup(digits, false);
+                        }
+                      }}
+                      className="w-full pl-3 pr-10 py-2 text-sm font-mono tabular-nums bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
+                    />
+                    {pinLoading && (
+                      <Loader2 className="w-4 h-4 text-[#C80600] animate-spin absolute right-3 top-1/2 -translate-y-1/2" />
+                    )}
+                  </div>
+                </div>
+
+                <div className="sm:col-span-7 flex flex-wrap items-center gap-2">
+                  <button
+                    type="button"
+                    disabled={pinLoading || !isValidIndianPincode(pincode)}
+                    onClick={() => {
+                      lastLookedUpPinRef.current = '';
+                      void runPincodeLookup(pincode, false);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#0F0F12] hover:bg-zinc-800 rounded-lg transition-colors cursor-pointer disabled:opacity-50 whitespace-nowrap"
+                  >
+                    <RefreshCw className={`w-3.5 h-3.5 ${pinLoading ? 'animate-spin' : ''}`} />
+                    <span>Find Location</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setManualLocationMode((m) => !m)}
+                    className="px-3 py-2 text-xs font-medium text-zinc-600 hover:text-[#0A0A0C] border border-zinc-200 rounded-lg bg-white cursor-pointer whitespace-nowrap"
+                  >
+                    {manualLocationMode ? 'Use PIN Lists' : 'Type Manually'}
+                  </button>
+                </div>
               </div>
 
-              <div>
-                <label htmlFor="book-area" className="block text-xs font-medium text-zinc-700 mb-1.5">
-                  Locality / Area
-                </label>
-                <input
-                  id="book-area"
-                  type="text"
-                  list="city-areas"
-                  required
-                  maxLength={VALIDATION_LIMITS.AREA_MAX}
-                  value={area}
-                  onChange={(e) => setArea(e.target.value)}
-                  className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
-                />
-                <datalist id="city-areas">
-                  {INDIAN_CITIES[city].areas.map((a) => (
-                    <option key={a} value={a} />
-                  ))}
-                </datalist>
-              </div>
+              {pinError && (
+                <p role="alert" className="text-xs font-medium text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+                  {pinError}
+                </p>
+              )}
 
-              <div>
-                <label htmlFor="book-pin" className="block text-xs font-medium text-zinc-700 mb-1.5">
-                  PIN Code
-                </label>
-                <input
-                  id="book-pin"
-                  type="text"
-                  inputMode="numeric"
-                  maxLength={6}
-                  required
-                  placeholder="560038"
-                  value={pincode}
-                  onChange={(e) => setPincode(e.target.value.replace(/\D/g, '').slice(0, 6))}
-                  className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
-                />
+              {!pinError && pinLookup && !pinLoading && (
+                <p className="text-xs font-medium text-[#15803D] flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    PIN {pinLookup.pincode}: {pinLookup.states.length}{' '}
+                    {pinLookup.states.length === 1 ? 'state' : 'states'}, {pinLookup.cities.length}{' '}
+                    {pinLookup.cities.length === 1 ? 'city / district' : 'cities / districts'},{' '}
+                    {pinLookup.areas.length}{' '}
+                    {pinLookup.areas.length === 1 ? 'locality' : 'localities'} found
+                    {pinLookup.source === 'studio_directory' ? ' (directory match)' : ''}.
+                  </span>
+                </p>
+              )}
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div>
+                  <label htmlFor="book-state" className="block text-xs font-medium text-zinc-700 mb-1.5">
+                    State
+                  </label>
+                  {!manualLocationMode && stateOptions.length > 0 ? (
+                    <select
+                      id="book-state"
+                      required
+                      value={locationState}
+                      onChange={(e) => handleStateChange(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
+                    >
+                      {stateOptions.map((st) => (
+                        <option key={st} value={st}>
+                          {st}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="book-state"
+                      type="text"
+                      required
+                      maxLength={VALIDATION_LIMITS.STATE_MAX}
+                      placeholder="e.g., Karnataka"
+                      value={locationState}
+                      onChange={(e) => setLocationState(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
+                    />
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="book-city" className="block text-xs font-medium text-zinc-700 mb-1.5">
+                    City / District
+                  </label>
+                  {!manualLocationMode && cityOptions.length > 0 ? (
+                    <select
+                      id="book-city"
+                      required
+                      value={city}
+                      onChange={(e) => handleCitySelect(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
+                    >
+                      {cityOptions.map((c) => (
+                        <option key={c} value={c}>
+                          {c}
+                        </option>
+                      ))}
+                      <option value="__manual__">Other city (type manually)</option>
+                    </select>
+                  ) : (
+                    <>
+                      <input
+                        id="book-city"
+                        type="text"
+                        list="fallback-cities"
+                        required
+                        maxLength={VALIDATION_LIMITS.CITY_MAX}
+                        placeholder="e.g., Bengaluru"
+                        value={city}
+                        onChange={(e) => setCity(e.target.value)}
+                        className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
+                      />
+                      <datalist id="fallback-cities">
+                        {CITY_LIST.map((c) => (
+                          <option key={c} value={c} />
+                        ))}
+                      </datalist>
+                    </>
+                  )}
+                </div>
+
+                <div>
+                  <label htmlFor="book-area" className="block text-xs font-medium text-zinc-700 mb-1.5">
+                    Locality / Area
+                  </label>
+                  {!manualLocationMode && areaOptions.length > 0 ? (
+                    <select
+                      id="book-area"
+                      required
+                      value={areaOptions.includes(area) ? area : areaOptions[0]}
+                      onChange={(e) => setArea(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
+                    >
+                      {areaOptions.map((a) => (
+                        <option key={a} value={a}>
+                          {a}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      id="book-area"
+                      type="text"
+                      required
+                      maxLength={VALIDATION_LIMITS.AREA_MAX}
+                      placeholder="e.g., Indiranagar"
+                      value={area}
+                      onChange={(e) => setArea(e.target.value)}
+                      className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#DC0600]/30 focus:border-[#DC0600]"
+                    />
+                  )}
+                </div>
               </div>
             </div>
 
@@ -1085,6 +1368,13 @@ export function BookingFlow({
               </dd>
             </div>
             <div className="flex justify-between gap-4">
+              <dt className="text-zinc-500">Location</dt>
+              <dd className="text-right font-medium text-[#0A0A0C] max-w-[200px]">
+                {[area, city, locationState].filter(Boolean).join(', ')}
+                {pincode ? ` · ${pincode}` : ''}
+              </dd>
+            </div>
+            <div className="flex justify-between gap-4">
               <dt className="text-zinc-500">Slot</dt>
               <dd className="font-mono text-xs text-[#0A0A0C] tabular-nums text-right">
                 {slotDate} · {slotTime}
@@ -1104,7 +1394,7 @@ export function BookingFlow({
               </div>
             )}
             <div className="flex justify-between gap-4">
-              <dt className="text-zinc-600">GST (18%)</dt>
+              <dt className="text-zinc-600">GST ({gstRatePercent}%)</dt>
               <dd className="font-mono tabular-nums text-[#0A0A0C]">{formatINR(totals.gstAmount)}</dd>
             </div>
           </dl>

@@ -12,6 +12,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Repeat,
   Search,
   Settings,
   Sparkles,
@@ -24,6 +25,7 @@ import {
 import {
   ADMIN_WASHER_NAMES,
   CITY_LIST,
+  MEMBERSHIP_PLANS,
   SLOT_TIMES,
   STATUS_LABELS,
   STATUS_TONES,
@@ -37,6 +39,7 @@ import {
 } from '../lib/rbac';
 import {
   DEFAULT_SITE_CONTENT,
+  type MembershipPlanInput,
   type PublicServiceInput,
   type SiteContentInput,
   type StudioGarageInput,
@@ -51,6 +54,7 @@ import type {
   EmployeeRole,
   IndianCity,
   MembershipPlanId,
+  MembershipPlanRecord,
   PublicServiceRecord,
   ServiceId,
   ServiceMode,
@@ -102,7 +106,7 @@ export interface AdminCustomerUpdateInput {
   displayName: string;
   phone: string;
   customerType: CustomerType;
-  defaultCity: IndianCity;
+  defaultCity: string;
   defaultArea: string;
   defaultAddress: string;
   defaultPincode: string;
@@ -120,6 +124,7 @@ interface AdminPortalViewProps {
   systemSettings: SystemSettingsInput;
   siteContent: SiteContentInput;
   serviceRecords: PublicServiceRecord[];
+  planRecords: MembershipPlanRecord[];
   studioGarages: StudioGarage[];
   loading: boolean;
   onUpdateBookingStatus: (
@@ -143,6 +148,9 @@ interface AdminPortalViewProps {
   onSavePublicService: (input: PublicServiceInput) => Promise<void>;
   onDeletePublicService: (serviceId: string) => Promise<void>;
   onSeedDefaultServices: () => Promise<void>;
+  onSavePlan: (input: MembershipPlanInput) => Promise<void>;
+  onDeletePlan: (planId: string) => Promise<void>;
+  onSeedDefaultPlans: () => Promise<void>;
   onSaveStudioGarage: (input: StudioGarageInput) => Promise<void>;
   onDeleteStudioGarage: (garageId: string) => Promise<void>;
   onSeedDefaultStudioGarages: () => Promise<void>;
@@ -175,6 +183,7 @@ export function AdminPortalView({
   systemSettings,
   siteContent,
   serviceRecords,
+  planRecords,
   studioGarages,
   loading,
   onUpdateBookingStatus,
@@ -194,6 +203,9 @@ export function AdminPortalView({
   onSavePublicService,
   onDeletePublicService,
   onSeedDefaultServices,
+  onSavePlan,
+  onDeletePlan,
+  onSeedDefaultPlans,
   onSaveStudioGarage,
   onDeleteStudioGarage,
   onSeedDefaultStudioGarages,
@@ -292,6 +304,24 @@ export function AdminPortalView({
   const [seedingServices, setSeedingServices] = useState(false);
   const [confirmDeleteSvcId, setConfirmDeleteSvcId] = useState<string | null>(null);
 
+  // --- Membership Plans Form State ---
+  const [editingPlanId, setEditingPlanId] = useState<string | null>(null);
+  const [planName, setPlanName] = useState('');
+  const [planAudience, setPlanAudience] = useState('');
+  const [planDesc, setPlanDesc] = useState('');
+  const [planPrice, setPlanPrice] = useState(1499);
+  const [planValidity, setPlanValidity] = useState('Monthly (30 days)');
+  const [planBillingSuffix, setPlanBillingSuffix] = useState('/ month');
+  const [planWashes, setPlanWashes] = useState('4 exterior washes / month');
+  const [planFeatures, setPlanFeatures] = useState('');
+  const [planRecommended, setPlanRecommended] = useState(false);
+  const [planActive, setPlanActive] = useState(true);
+  const [planSortOrder, setPlanSortOrder] = useState(1);
+  const [planError, setPlanError] = useState('');
+  const [planSaving, setPlanSaving] = useState(false);
+  const [seedingPlans, setSeedingPlans] = useState(false);
+  const [confirmDeletePlanId, setConfirmDeletePlanId] = useState<string | null>(null);
+
   // --- Studio Garages Form State ---
   const [editingGarageId, setEditingGarageId] = useState<string | null>(null);
   const [gName, setGName] = useState('');
@@ -349,6 +379,7 @@ export function AdminPortalView({
         b.serviceName.toLowerCase().includes(q) ||
         b.garageName.toLowerCase().includes(q) ||
         b.city.toLowerCase().includes(q) ||
+        (b.state || '').toLowerCase().includes(q) ||
         b.area.toLowerCase().includes(q)
       );
     });
@@ -469,6 +500,39 @@ export function AdminPortalView({
     setSvcPriceLuxury(svc.priceLuxury);
     setSvcSortOrder(svc.sortOrder);
     setSvcError('');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  function resetPlanForm() {
+    setEditingPlanId(null);
+    setPlanName('');
+    setPlanAudience('');
+    setPlanDesc('');
+    setPlanPrice(1499);
+    setPlanValidity('Monthly (30 days)');
+    setPlanBillingSuffix('/ month');
+    setPlanWashes('4 exterior washes / month');
+    setPlanFeatures('');
+    setPlanRecommended(false);
+    setPlanActive(true);
+    setPlanSortOrder(planRecords.length + 1);
+    setPlanError('');
+  }
+
+  function startEditPlan(p: MembershipPlanRecord) {
+    setEditingPlanId(p.id);
+    setPlanName(p.name);
+    setPlanAudience(p.audience);
+    setPlanDesc(p.description);
+    setPlanPrice(p.monthlyPrice);
+    setPlanValidity(p.validityPeriod);
+    setPlanBillingSuffix(p.billingSuffix);
+    setPlanWashes(p.washesPerMonth);
+    setPlanFeatures(p.features.join('\n'));
+    setPlanRecommended(p.recommended);
+    setPlanActive(p.isActive);
+    setPlanSortOrder(p.sortOrder);
+    setPlanError('');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -809,6 +873,65 @@ export function AdminPortalView({
       setSvcError('Could not save service. Please try again.');
     } finally {
       setSvcSaving(false);
+    }
+  }
+
+  async function handlePlanSubmit(e: FormEvent) {
+    e.preventDefault();
+    setPlanError('');
+    const cleanName = clampText(planName, 80);
+    if (cleanName.length < 2) {
+      setPlanError('Plan name must be at least 2 characters.');
+      return;
+    }
+    const priceNum = Number(planPrice);
+    if (!Number.isFinite(priceNum) || priceNum < 100 || priceNum > 100000) {
+      setPlanError('Plan price must be between ₹100 and ₹1,00,000.');
+      return;
+    }
+    const cleanValidity = clampText(planValidity, 40);
+    if (cleanValidity.length < 2) {
+      setPlanError('Enter a validity period (e.g., Monthly (30 days)).');
+      return;
+    }
+    const cleanSuffix = clampText(planBillingSuffix, 30);
+    if (!cleanSuffix) {
+      setPlanError('Enter a billing period label (e.g., / month).');
+      return;
+    }
+    const cleanWashes = clampText(planWashes, 80);
+    if (!cleanWashes) {
+      setPlanError('Enter what is included (e.g., 4 exterior washes / month).');
+      return;
+    }
+    const features = planFeatures
+      .split(/\r?\n/)
+      .map((f) => f.trim())
+      .filter(Boolean)
+      .slice(0, 10);
+
+    const id = editingPlanId || slugifyId(cleanName) || `plan_${Date.now()}`;
+    setPlanSaving(true);
+    try {
+      await onSavePlan({
+        id,
+        name: cleanName,
+        audience: clampText(planAudience, 120),
+        description: clampText(planDesc, 400),
+        monthlyPrice: Math.round(priceNum),
+        validityPeriod: cleanValidity,
+        billingSuffix: cleanSuffix,
+        washesPerMonth: cleanWashes,
+        features,
+        recommended: planRecommended,
+        isActive: planActive,
+        sortOrder: Math.max(0, Math.min(999, Math.round(Number(planSortOrder) || 1))),
+      });
+      resetPlanForm();
+    } catch {
+      setPlanError('Could not save plan. Please try again.');
+    } finally {
+      setPlanSaving(false);
     }
   }
 
@@ -1353,6 +1476,328 @@ export function AdminPortalView({
                       <button
                         type="button"
                         onClick={() => setConfirmDeleteSvcId(svc.id)}
+                        className="inline-flex items-center gap-1.5 min-h-[34px] px-3 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        <span>Delete</span>
+                      </button>
+                    )}
+                  </div>
+                </article>
+              ))
+            )}
+          </div>
+        </div>
+      </section>
+    );
+  }
+
+  // ========================================================================
+  // TAB: MEMBERSHIP PLANS (SYNCED TO ALL PLANS MODULES)
+  // ========================================================================
+  if (activeTab === 'admin_plans') {
+    return (
+      <section className="max-w-[1180px] mx-auto px-4 sm:px-6 py-6 sm:py-10 space-y-6">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
+          <div>
+            <p className="text-xs font-semibold text-[#C80600] uppercase tracking-wider mb-1">Admin Only · Live Plans Sync</p>
+            <h2 className="font-display text-2xl sm:text-3xl font-bold text-[#0A0A0C] tracking-tight">
+              Plans &amp; membership pricing
+            </h2>
+            <p className="text-sm text-zinc-600 mt-1">
+              Add, edit, hide, or delete plans. Changes sync automatically everywhere the Plans module is displayed.
+            </p>
+          </div>
+          <button
+            type="button"
+            disabled={seedingPlans}
+            onClick={() => {
+              setSeedingPlans(true);
+              void onSeedDefaultPlans().finally(() => setSeedingPlans(false));
+            }}
+            className="inline-flex items-center justify-center gap-2 min-h-[40px] px-4 text-xs font-semibold text-[#0A0A0C] bg-white border border-zinc-300 hover:bg-zinc-50 rounded-lg cursor-pointer disabled:opacity-60 shrink-0"
+          >
+            <Sparkles className="w-4 h-4 text-[#DC0600]" />
+            <span>{seedingPlans ? 'Loading...' : 'Load Default Plans'}</span>
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+          <form
+            onSubmit={(e) => void handlePlanSubmit(e)}
+            className="lg:col-span-5 bg-white border border-zinc-200 rounded-2xl p-5 sm:p-6 space-y-4"
+          >
+            <div className="flex items-center justify-between">
+              <h3 className="font-display text-lg font-bold text-[#0A0A0C]">
+                {editingPlanId ? 'Edit plan' : 'Add new plan'}
+              </h3>
+              {editingPlanId && (
+                <button
+                  type="button"
+                  onClick={resetPlanForm}
+                  className="inline-flex items-center gap-1 text-xs text-zinc-500 hover:text-[#0A0A0C] cursor-pointer"
+                >
+                  <X className="w-3.5 h-3.5" />
+                  Cancel
+                </button>
+              )}
+            </div>
+
+            {planError && (
+              <div role="alert" className="bg-red-50 border border-red-200 text-red-800 rounded-xl px-3.5 py-2.5 text-xs font-medium">
+                {planError}
+              </div>
+            )}
+
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-zinc-700">Plan Name</span>
+              <input
+                type="text"
+                required
+                maxLength={80}
+                value={planName}
+                onChange={(e) => setPlanName(e.target.value)}
+                placeholder="e.g. Monsoon Guard Pro"
+                className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-zinc-700">Ideal For / Audience Subtitle</span>
+              <input
+                type="text"
+                maxLength={120}
+                value={planAudience}
+                onChange={(e) => setPlanAudience(e.target.value)}
+                placeholder="e.g. For SUVs, highway drivers & coastal cities"
+                className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-zinc-700">Description</span>
+              <textarea
+                rows={2}
+                maxLength={400}
+                value={planDesc}
+                onChange={(e) => setPlanDesc(e.target.value)}
+                placeholder="Short overview of what this plan delivers..."
+                className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg"
+              />
+            </label>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-zinc-700">Price (₹)</span>
+                <input
+                  type="number"
+                  min={100}
+                  max={100000}
+                  required
+                  value={planPrice}
+                  onChange={(e) => setPlanPrice(Number(e.target.value))}
+                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-zinc-300 rounded-lg"
+                />
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-zinc-700">Billing Label</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={30}
+                  list="plan-billing-suffix-options"
+                  value={planBillingSuffix}
+                  onChange={(e) => setPlanBillingSuffix(e.target.value)}
+                  placeholder="/ month"
+                  className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg"
+                />
+                <datalist id="plan-billing-suffix-options">
+                  <option value="/ month" />
+                  <option value="/ quarter" />
+                  <option value="/ 6 months" />
+                  <option value="/ year" />
+                </datalist>
+              </label>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-zinc-700">Validity Period</span>
+                <input
+                  type="text"
+                  required
+                  maxLength={40}
+                  list="plan-validity-options"
+                  value={planValidity}
+                  onChange={(e) => setPlanValidity(e.target.value)}
+                  placeholder="Monthly (30 days)"
+                  className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg"
+                />
+                <datalist id="plan-validity-options">
+                  <option value="Monthly (30 days)" />
+                  <option value="Quarterly (90 days)" />
+                  <option value="Half-Yearly (180 days)" />
+                  <option value="Annual (365 days)" />
+                </datalist>
+              </label>
+              <label className="space-y-1">
+                <span className="text-xs font-semibold text-zinc-700">Sort Order</span>
+                <input
+                  type="number"
+                  min={0}
+                  max={999}
+                  value={planSortOrder}
+                  onChange={(e) => setPlanSortOrder(Number(e.target.value))}
+                  className="w-full px-3 py-2 text-sm font-mono bg-white border border-zinc-300 rounded-lg"
+                />
+              </label>
+            </div>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-zinc-700">Washes Included Summary</span>
+              <input
+                type="text"
+                required
+                maxLength={80}
+                value={planWashes}
+                onChange={(e) => setPlanWashes(e.target.value)}
+                placeholder="e.g. 4 washes + underbody rinse"
+                className="w-full px-3 py-2 text-sm bg-white border border-zinc-300 rounded-lg"
+              />
+            </label>
+
+            <label className="block space-y-1">
+              <span className="text-xs font-semibold text-zinc-700">Features (one per line, max 10)</span>
+              <textarea
+                rows={4}
+                value={planFeatures}
+                onChange={(e) => setPlanFeatures(e.target.value)}
+                placeholder={'3 High-Pressure Snow Foam Washes\n1 Studio Underbody Rinse\nPriority morning slots'}
+                className="w-full px-3 py-2 text-xs bg-white border border-zinc-300 rounded-lg"
+              />
+            </label>
+
+            <div className="flex flex-wrap gap-5 pt-1">
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={planRecommended}
+                  onChange={(e) => setPlanRecommended(e.target.checked)}
+                  className="accent-[#DC0600]"
+                />
+                <span>Mark as Most Chosen</span>
+              </label>
+              <label className="inline-flex items-center gap-2 text-xs font-medium text-zinc-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={planActive}
+                  onChange={(e) => setPlanActive(e.target.checked)}
+                  className="accent-[#DC0600]"
+                />
+                <span>Visible to customers</span>
+              </label>
+            </div>
+
+            <button
+              type="submit"
+              disabled={planSaving}
+              className="w-full inline-flex items-center justify-center gap-2 min-h-[42px] px-4 text-xs font-semibold text-white bg-[#DC0600] hover:bg-[#B80500] rounded-lg cursor-pointer disabled:opacity-60"
+            >
+              {editingPlanId ? <Check className="w-4 h-4" /> : <Plus className="w-4 h-4" />}
+              <span>{planSaving ? 'Saving...' : editingPlanId ? 'Update Plan' : 'Add Plan'}</span>
+            </button>
+          </form>
+
+          <div className="lg:col-span-7 space-y-3">
+            {planRecords.length === 0 ? (
+              <div className="bg-white border border-zinc-200 rounded-2xl p-10 text-center space-y-2">
+                <Repeat className="w-8 h-8 text-zinc-400 mx-auto" />
+                <p className="text-sm font-semibold text-[#0A0A0C]">Using default care plans</p>
+                <p className="text-xs text-zinc-600">
+                  Click &ldquo;Load Default Plans&rdquo; to copy the built-in plans into Firestore so you can edit, hide, or remove any tier.
+                </p>
+              </div>
+            ) : (
+              planRecords.map((p) => (
+                <article
+                  key={p.id}
+                  className={`bg-white border rounded-2xl p-5 space-y-3 ${
+                    p.recommended ? 'border-[#DC0600]' : 'border-zinc-200'
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <h4 className="font-display text-base font-bold text-[#0A0A0C]">{p.name}</h4>
+                        {p.recommended && (
+                          <span className="text-[11px] font-semibold text-[#C80600]">Most Chosen</span>
+                        )}
+                        <span
+                          className={`text-[11px] font-semibold ${
+                            p.isActive ? 'text-[#15803D]' : 'text-zinc-400'
+                          }`}
+                        >
+                          {p.isActive ? 'Active' : 'Hidden'}
+                        </span>
+                      </div>
+                      {p.audience && <p className="text-xs text-zinc-600 mt-0.5">{p.audience}</p>}
+                      {p.description && (
+                        <p className="text-xs text-zinc-500 mt-1 leading-relaxed">{p.description}</p>
+                      )}
+                      <p className="text-[11px] text-zinc-500 mt-1.5">
+                        Validity: <span className="font-medium text-zinc-700">{p.validityPeriod}</span> · {p.washesPerMonth} · Order #{p.sortOrder}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="font-display text-lg font-bold text-[#C80600] tabular-nums">
+                        {formatINR(p.monthlyPrice)}
+                      </p>
+                      <p className="text-[11px] text-zinc-500">{p.billingSuffix}</p>
+                    </div>
+                  </div>
+                  {p.features.length > 0 && (
+                    <ul className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-xs text-zinc-600 pt-1">
+                      {p.features.map((feat) => (
+                        <li key={feat} className="flex items-start gap-1.5">
+                          <Check className="w-3.5 h-3.5 text-[#DC0600] shrink-0 mt-0.5" />
+                          <span>{feat}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <div className="pt-2 border-t border-zinc-100 flex items-center justify-end gap-2">
+                    <button
+                      type="button"
+                      onClick={() => startEditPlan(p)}
+                      className="inline-flex items-center gap-1.5 min-h-[34px] px-3 text-xs font-medium text-zinc-700 bg-zinc-100 hover:bg-zinc-200 rounded-lg cursor-pointer"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    {confirmDeletePlanId === p.id ? (
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            void onDeletePlan(p.id);
+                            setConfirmDeletePlanId(null);
+                          }}
+                          className="min-h-[34px] px-3 text-xs font-semibold text-white bg-red-600 hover:bg-red-700 rounded-lg cursor-pointer"
+                        >
+                          Confirm Delete
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setConfirmDeletePlanId(null)}
+                          className="min-h-[34px] px-2.5 text-xs text-zinc-600 hover:bg-zinc-100 rounded-lg cursor-pointer"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeletePlanId(p.id)}
                         className="inline-flex items-center gap-1.5 min-h-[34px] px-3 text-xs font-medium text-red-700 bg-red-50 hover:bg-red-100 rounded-lg cursor-pointer"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -2482,8 +2927,12 @@ export function AdminPortalView({
                         {c.phone || 'No phone'} · {c.defaultCity}
                         {c.defaultArea ? ` · ${c.defaultArea}` : ''} ·{' '}
                         <span className="capitalize">{c.customerType}</span> ·{' '}
-                        <span className="font-medium text-[#C80600] capitalize">
-                          {c.membershipPlan === 'none' ? 'Pay-per-wash' : c.membershipPlan}
+                        <span className="font-medium text-[#C80600]">
+                          {c.membershipPlan === 'none'
+                            ? 'Pay-per-wash'
+                            : (planRecords.find((p) => p.id === c.membershipPlan)?.name ||
+                                MEMBERSHIP_PLANS.find((p) => p.id === c.membershipPlan)?.name ||
+                                c.membershipPlan)}
                         </span>
                       </p>
                     </div>
@@ -2550,7 +2999,10 @@ export function AdminPortalView({
                         </label>
                         <label className="space-y-1">
                           <span className="text-[11px] font-semibold text-zinc-600">City</span>
-                          <select value={customerDraft.defaultCity} onChange={(e) => setCustomerDraft((p) => ({ ...p, defaultCity: e.target.value as IndianCity }))} className="w-full px-2.5 py-1.5 text-xs border border-zinc-300 rounded-lg bg-white">
+                          <select value={customerDraft.defaultCity} onChange={(e) => setCustomerDraft((p) => ({ ...p, defaultCity: e.target.value }))} className="w-full px-2.5 py-1.5 text-xs border border-zinc-300 rounded-lg bg-white">
+                            {!CITY_LIST.includes(customerDraft.defaultCity as IndianCity) && (
+                              <option value={customerDraft.defaultCity}>{customerDraft.defaultCity}</option>
+                            )}
                             {CITY_LIST.map((city) => <option key={city} value={city}>{city}</option>)}
                           </select>
                         </label>
@@ -2578,9 +3030,19 @@ export function AdminPortalView({
                           <span className="text-[11px] font-semibold text-zinc-600">Plan</span>
                           <select value={customerDraft.membershipPlan} onChange={(e) => setCustomerDraft((p) => ({ ...p, membershipPlan: e.target.value as MembershipPlanId }))} className="w-full px-2.5 py-1.5 text-xs border border-zinc-300 rounded-lg bg-white">
                             <option value="none">Pay-per-wash</option>
-                            <option value="spark">Spark</option>
-                            <option value="monsoon">Monsoon</option>
-                            <option value="studio">Studio</option>
+                            {(planRecords.length > 0 ? planRecords : MEMBERSHIP_PLANS).map((p) => (
+                              <option key={p.id} value={p.id}>
+                                {p.name}
+                              </option>
+                            ))}
+                            {customerDraft.membershipPlan !== 'none' &&
+                              !(planRecords.length > 0 ? planRecords : MEMBERSHIP_PLANS).some(
+                                (p) => p.id === customerDraft.membershipPlan,
+                              ) && (
+                                <option value={customerDraft.membershipPlan}>
+                                  {customerDraft.membershipPlan}
+                                </option>
+                              )}
                           </select>
                         </label>
                       </div>
@@ -2734,7 +3196,8 @@ export function AdminPortalView({
                       {b.customerName} · {b.customerPhone} · {b.vehicleLabel}
                     </p>
                     <p className="text-xs text-zinc-500">
-                      {b.slotDate} · {b.slotTime} IST · {b.area}, {b.city} ·{' '}
+                      {b.slotDate} · {b.slotTime} IST · {b.area}, {b.city}
+                      {b.state ? `, ${b.state}` : ''} ·{' '}
                       <span className="capitalize">{b.mode}</span>
                     </p>
                   </div>

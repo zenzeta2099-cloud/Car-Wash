@@ -70,6 +70,14 @@ service cloud.firestore {
       return city in ['Bengaluru', 'Mumbai', 'Delhi NCR', 'Pune', 'Hyderabad', 'Chennai'];
     }
 
+    function isValidCityName(city) {
+      return city is string && city.size() >= 2 && city.size() <= 60;
+    }
+
+    function isValidOptionalState(state) {
+      return state is string && state.size() <= 60;
+    }
+
     function isValidVehicleType(t) {
       return t in ['hatchback', 'sedan', 'compact_suv', 'suv_mpv', 'luxury'];
     }
@@ -137,12 +145,12 @@ service cloud.firestore {
         isValidOptionalPhone(data.altPhone) &&
         data.customerType in ['residential', 'society', 'commercial'] &&
         isValidOptionalGstin(data.gstin) &&
-        isValidCity(data.defaultCity) &&
+        isValidCityName(data.defaultCity) &&
         data.defaultArea is string && data.defaultArea.size() <= 80 &&
         data.defaultAddress is string && data.defaultAddress.size() <= 240 &&
         isValidOptionalPincode(data.defaultPincode) &&
         data.isRegistered is bool &&
-        data.membershipPlan in ['none', 'spark', 'monsoon', 'studio'] &&
+        isValidId(data.membershipPlan) &&
         data.notifyBookingConfirm is bool &&
         data.notifyWasherAssigned is bool &&
         data.notifyWashProgress is bool &&
@@ -217,11 +225,12 @@ service cloud.firestore {
         data.keys().hasOnly([
           'bookingNumber', 'userId', 'customerName', 'customerPhone', 'customerGstin',
           'garageId', 'garageName', 'vehicleId', 'vehicleLabel', 'plateNumber', 'vehicleType',
-          'serviceId', 'serviceName', 'mode', 'addOns', 'city', 'area', 'address', 'pincode',
+          'serviceId', 'serviceName', 'mode', 'addOns', 'state', 'city', 'area', 'address', 'pincode',
           'slotDate', 'slotTime', 'paymentMethod', 'basePrice', 'addOnTotal', 'gstAmount', 'totalAmount',
           'status', 'washerName', 'notes', 'rating', 'reviewText', 'createdAt', 'updatedAt'
         ]) &&
         (!('bookingNumber' in data) || isValidBookingNumber(data.bookingNumber)) &&
+        (!('state' in data) || isValidOptionalState(data.state)) &&
         isValidId(data.userId) &&
         data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80 &&
         isValidPhone(data.customerPhone) &&
@@ -236,7 +245,7 @@ service cloud.firestore {
         data.serviceName is string && data.serviceName.size() >= 1 && data.serviceName.size() <= 80 &&
         data.mode in ['doorstep', 'studio'] &&
         isValidAddOns(data.addOns) &&
-        isValidCity(data.city) &&
+        isValidCityName(data.city) &&
         data.area is string && data.area.size() >= 2 && data.area.size() <= 80 &&
         data.address is string && data.address.size() >= 5 && data.address.size() <= 240 &&
         isValidPincode(data.pincode) &&
@@ -385,6 +394,29 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    function isValidMembershipPlan(data) {
+      return data.keys().hasAll([
+          'name', 'audience', 'description', 'monthlyPrice', 'validityPeriod', 'billingSuffix',
+          'washesPerMonth', 'features', 'recommended', 'isActive', 'sortOrder', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'name', 'audience', 'description', 'monthlyPrice', 'validityPeriod', 'billingSuffix',
+          'washesPerMonth', 'features', 'recommended', 'isActive', 'sortOrder', 'updatedAt'
+        ]) &&
+        data.name is string && data.name.size() >= 2 && data.name.size() <= 80 &&
+        data.audience is string && data.audience.size() <= 120 &&
+        data.description is string && data.description.size() <= 400 &&
+        data.monthlyPrice is number && data.monthlyPrice >= 100 && data.monthlyPrice <= 100000 &&
+        data.validityPeriod is string && data.validityPeriod.size() >= 2 && data.validityPeriod.size() <= 40 &&
+        data.billingSuffix is string && data.billingSuffix.size() >= 1 && data.billingSuffix.size() <= 30 &&
+        data.washesPerMonth is string && data.washesPerMonth.size() >= 1 && data.washesPerMonth.size() <= 80 &&
+        data.features is list && data.features.size() <= 10 &&
+        data.recommended is bool &&
+        data.isActive is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 999 &&
+        data.updatedAt is timestamp;
+    }
+
     function isValidStudioGarage(data) {
       return data.keys().hasAll([
           'name', 'city', 'area', 'address', 'pincode', 'phone', 'hours', 'bayType', 'serviceIds', 'updatedAt'
@@ -504,6 +536,23 @@ service cloud.firestore {
         incoming().updatedAt == request.time;
 
       allow delete: if isValidId(serviceId) && isAdmin();
+    }
+
+    // --- Collection: /plans/{planId} (Public plans read; Admin-only write) ---
+    match /plans/{planId} {
+      allow get, list: if true;
+
+      allow create: if isAdmin() &&
+        isValidId(planId) &&
+        isValidMembershipPlan(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isAdmin() &&
+        isValidId(planId) &&
+        isValidMembershipPlan(incoming()) &&
+        incoming().updatedAt == request.time;
+
+      allow delete: if isValidId(planId) && isAdmin();
     }
 
     // --- Collection: /studioGarages/{garageId} (Public directory read; Admin-only write) ---

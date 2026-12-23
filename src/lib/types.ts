@@ -50,7 +50,7 @@ export type BookingStatus =
   | 'completed'
   | 'cancelled';
 
-export type MembershipPlanId = 'none' | 'spark' | 'monsoon' | 'studio';
+export type MembershipPlanId = string;
 
 export type NotificationCategory =
   | 'booking'
@@ -78,6 +78,7 @@ export type AdminPortalTab =
   | 'customers'
   | 'content'
   | 'admin_services'
+  | 'admin_plans'
   | 'admin_garages'
   | 'settings'
   | 'services'
@@ -170,6 +171,22 @@ export interface PublicServiceRecord {
   updatedAt: Timestamp;
 }
 
+export interface MembershipPlanRecord {
+  id: string;
+  name: string;
+  audience: string;
+  description: string;
+  monthlyPrice: number;
+  validityPeriod: string;
+  billingSuffix: string;
+  washesPerMonth: string;
+  features: string[];
+  recommended: boolean;
+  isActive: boolean;
+  sortOrder: number;
+  updatedAt: Timestamp;
+}
+
 export interface NotificationPrefs {
   notifyBookingConfirm: boolean;
   notifyWasherAssigned: boolean;
@@ -189,7 +206,7 @@ export interface UserProfile extends NotificationPrefs {
   altPhone: string;
   customerType: CustomerType;
   gstin: string;
-  defaultCity: IndianCity;
+  defaultCity: string;
   defaultArea: string;
   defaultAddress: string;
   defaultPincode: string;
@@ -247,7 +264,8 @@ export interface Booking {
   serviceName: string;
   mode: ServiceMode;
   addOns: string[];
-  city: IndianCity;
+  state?: string;
+  city: string;
   area: string;
   address: string;
   pincode: string;
@@ -317,13 +335,18 @@ export interface AddOnDefinition {
 }
 
 export interface MembershipPlan {
-  id: Exclude<MembershipPlanId, 'none'>;
+  id: string;
   name: string;
   audience: string;
+  description?: string;
   monthlyPrice: number;
+  validityPeriod?: string;
+  billingSuffix?: string;
   washesPerMonth: string;
   features: string[];
   recommended?: boolean;
+  isActive?: boolean;
+  sortOrder?: number;
 }
 
 export enum OperationType {

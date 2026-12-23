@@ -101,6 +101,7 @@ export function EmployeePortalView({
         b.serviceName.toLowerCase().includes(q) ||
         b.garageName.toLowerCase().includes(q) ||
         b.city.toLowerCase().includes(q) ||
+        (b.state || '').toLowerCase().includes(q) ||
         b.area.toLowerCase().includes(q)
       );
     });
@@ -362,6 +363,7 @@ export function EmployeePortalView({
                       </p>
                       <p className="text-xs text-zinc-500">
                         {b.address}, {b.area}, {b.city}
+                        {b.state ? `, ${b.state}` : ''} — {b.pincode}
                       </p>
                       <p className="text-[11px] text-zinc-500 pt-1">
                         Detailer: <span className="font-medium text-[#0A0A0C]">{b.washerName || 'Unassigned'}</span>
@@ -526,7 +528,8 @@ export function EmployeePortalView({
                       {b.customerName} · {b.customerPhone} · {b.vehicleLabel}
                     </p>
                     <p className="text-xs text-zinc-500">
-                      {b.slotDate} · {b.slotTime} IST · {b.area}, {b.city} ·{' '}
+                      {b.slotDate} · {b.slotTime} IST · {b.area}, {b.city}
+                      {b.state ? `, ${b.state}` : ''} ·{' '}
                       <span className="capitalize">{b.mode}</span>
                     </p>
                   </div>

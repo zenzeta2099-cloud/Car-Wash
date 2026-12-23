@@ -57,12 +57,12 @@ interface AppShellProps {
 }
 
 const TAB_TITLES: Record<ActiveTab, string> = {
-  services: 'Explore Services',
-  book: 'Book a Wash',
-  garage: 'Garages & Vehicles',
-  bookings: 'Bookings & Invoices',
-  plans: 'Monthly Plans',
-  notifications: 'Notifications',
+  services: 'Services',
+  book: 'Book Wash',
+  garage: 'Garages',
+  bookings: 'Book Wash',
+  plans: 'Plans',
+  notifications: 'Alerts',
   account: 'Customer Account',
   about: 'About Us',
   contact: 'Contact Us',
@@ -81,12 +81,13 @@ const ADMIN_TAB_TITLES: Record<AdminPortalTab, string> = {
   customers: 'Customer Directory',
   content: 'Website Content',
   admin_services: 'Services Catalog',
+  admin_plans: 'Plans & Pricing',
   admin_garages: 'Studio Garages',
   settings: 'System Settings',
   services: 'Explore Services',
-  book: 'Book a Wash',
+  book: 'Book Wash & Bookings',
   garage: 'Garages & Vehicles',
-  user_bookings: 'Bookings & Invoices',
+  user_bookings: 'Book Wash & Bookings',
   plans: 'Monthly Plans',
   notifications: 'Notifications',
   account: 'Account Registration',
@@ -98,14 +99,10 @@ const SIDEBAR_ITEMS: {
   icon: typeof Compass;
 }[] = [
   { id: 'services', label: 'Services', icon: Compass },
-  { id: 'book', label: 'Book Wash', icon: PlusCircle },
   { id: 'garage', label: 'Garages', icon: Building2 },
-  { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
+  { id: 'bookings', label: 'Book Wash', icon: CalendarCheck },
   { id: 'plans', label: 'Plans', icon: Repeat },
   { id: 'notifications', label: 'Alerts', icon: Bell },
-  { id: 'account', label: 'Registration', icon: UserCheck },
-  { id: 'about', label: 'About Us', icon: Info },
-  { id: 'contact', label: 'Contact Us', icon: Mail },
 ];
 
 const PUBLIC_NAV_ITEMS: {
@@ -125,10 +122,10 @@ const MOBILE_TABS: {
   label: string;
   icon: typeof Compass;
 }[] = [
-  { id: 'services', label: 'Home', icon: Compass },
-  { id: 'book', label: 'Book', icon: PlusCircle },
+  { id: 'services', label: 'Services', icon: Compass },
   { id: 'garage', label: 'Garages', icon: CarFront },
-  { id: 'bookings', label: 'Bookings', icon: CalendarCheck },
+  { id: 'bookings', label: 'Book Wash', icon: CalendarCheck },
+  { id: 'plans', label: 'Plans', icon: Repeat },
   { id: 'notifications', label: 'Alerts', icon: Bell },
 ];
 
@@ -155,6 +152,7 @@ const ADMIN_ITEMS: {
   { id: 'customers', label: 'Customers', mobileLabel: 'Clients', icon: Users },
   { id: 'content', label: 'Website Content', mobileLabel: 'Content', icon: FileEdit },
   { id: 'admin_services', label: 'Services Catalog', mobileLabel: 'Services', icon: Wrench },
+  { id: 'admin_plans', label: 'Plans & Pricing', mobileLabel: 'Plans', icon: Repeat },
   { id: 'admin_garages', label: 'Studio Garages', mobileLabel: 'Garages', icon: MapPin },
   { id: 'settings', label: 'System Settings', mobileLabel: 'Settings', icon: Settings },
 ];
@@ -165,9 +163,8 @@ const ADMIN_APP_MODULE_ITEMS: {
   icon: typeof Compass;
 }[] = [
   { id: 'services', label: 'Services', icon: Compass },
-  { id: 'book', label: 'Book Wash', icon: PlusCircle },
   { id: 'garage', label: 'Garages', icon: Building2 },
-  { id: 'user_bookings', label: 'Bookings', icon: CalendarCheck },
+  { id: 'user_bookings', label: 'Book & Bookings', icon: CalendarCheck },
   { id: 'plans', label: 'Plans', icon: Repeat },
   { id: 'notifications', label: 'Alerts', icon: Bell },
   { id: 'account', label: 'Registration', icon: UserCheck },
@@ -196,16 +193,18 @@ export function AppShell({
   onSelectAdminTab,
   user,
   authLoading,
-  isAdmin,
+  isAdmin: _isAdmin,
   isRegistered,
   unreadCount,
   garageCount,
   defaultGarageName,
   onSignIn,
   onSignOut,
-  onOpenAdminPortal,
+  onOpenAdminPortal: _onOpenAdminPortal,
   children,
 }: AppShellProps) {
+  void _isAdmin;
+  void _onOpenAdminPortal;
   const [adminModulesOpen, setAdminModulesOpen] = useState(false);
   const isAdminPortal = portalMode === 'admin';
   const isEmployee = portalMode === 'employee';
@@ -411,7 +410,6 @@ export function AppShell({
                       : item.id === 'garage' && garageCount > 0
                         ? String(garageCount)
                         : null;
-                  const needsReg = item.id === 'account' && user && !isRegistered;
 
                   return (
                     <button
@@ -439,25 +437,9 @@ export function AppShell({
                           {countText}
                         </span>
                       )}
-                      {needsReg && !countText && (
-                        <span className="text-[11px] font-semibold text-[#B45309]">Setup</span>
-                      )}
                     </button>
                   );
                 })}
-
-          {!isDark && isAdmin && (
-            <div className="pt-3 mt-3 border-t border-zinc-100">
-              <button
-                type="button"
-                onClick={onOpenAdminPortal}
-                className="w-full flex items-center gap-3 px-3 py-2.5 text-sm font-medium text-[#C80600] hover:bg-red-50 rounded-lg transition-colors cursor-pointer whitespace-nowrap"
-              >
-                <ShieldAlert className="w-4 h-4 shrink-0" />
-                <span>Admin Console</span>
-              </button>
-            </div>
-          )}
         </nav>
 
         <div
@@ -465,8 +447,6 @@ export function AppShell({
             isDark ? 'border-zinc-800' : 'border-zinc-100'
           }`}
         >
-          {!isDark && <PWAInstallButton />}
-
           {authLoading ? (
             <div
               className={`h-10 rounded-lg animate-pulse ${
@@ -475,17 +455,18 @@ export function AppShell({
             />
           ) : user ? (
             <div className="flex items-center justify-between gap-2 px-2 py-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  if (isAdminPortal) onSelectAdminTab('settings');
-                  else if (isEmployee) {
-                    const first = visibleEmployeeItems[0];
-                    if (first) onSelectEmployeeTab(first.id);
-                  } else onSelectTab('account');
-                }}
-                className="min-w-0 text-left cursor-pointer"
-              >
+              {isDark ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (isAdminPortal) onSelectAdminTab('settings');
+                    else if (isEmployee) {
+                      const first = visibleEmployeeItems[0];
+                      if (first) onSelectEmployeeTab(first.id);
+                    }
+                  }}
+                  className="min-w-0 text-left cursor-pointer"
+                >
                 <p
                   className={`text-xs font-semibold truncate flex items-center gap-1.5 ${
                     isDark ? 'text-white' : 'text-[#0A0A0C]'
@@ -499,6 +480,14 @@ export function AppShell({
                   {user.email}
                 </p>
               </button>
+              ) : (
+                <div className="min-w-0 text-left">
+                  <p className="text-xs font-semibold truncate text-[#0A0A0C]">
+                    {user.displayName || firstName}
+                  </p>
+                  <p className="text-[11px] truncate text-zinc-500">{user.email}</p>
+                </div>
+              )}
               <button
                 type="button"
                 onClick={onSignOut}
@@ -572,12 +561,6 @@ export function AppShell({
             </div>
 
             <div className="flex items-center gap-2 shrink-0">
-              {!isDark && (
-                <div className="md:hidden">
-                  <PWAInstallButton compact />
-                </div>
-              )}
-
               {isDark ? (
                 <button
                   type="button"
@@ -591,32 +574,24 @@ export function AppShell({
                 <>
                   <button
                     type="button"
-                    onClick={() => onSelectTab('account')}
-                    aria-label="Account and Registration"
-                    className="md:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                    onClick={onSignOut}
+                    aria-label="Sign out"
+                    title="Sign out"
+                    className="md:hidden min-h-[38px] min-w-[38px] flex items-center justify-center rounded-lg text-zinc-600 hover:text-red-600 hover:bg-red-50 cursor-pointer"
                   >
-                    <UserCheck className="w-5 h-5" />
+                    <LogOut className="w-4 h-4" />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onSelectTab('notifications')}
-                    className="hidden md:inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-100 rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <Bell className="w-4 h-4" />
-                    <span className="tabular-nums">
-                      {unreadCount > 0 ? `${unreadCount} unread` : 'Alerts'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => onSelectTab('book')}
-                    className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#DC0600] hover:bg-[#B80500] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
-                  >
-                    <PlusCircle className="w-3.5 h-3.5" />
-                    <span>Book Wash</span>
-                  </button>
+                  {activeTab !== 'bookings' && (
+                    <button
+                      type="button"
+                      onClick={() => onSelectTab('book')}
+                      className="hidden md:inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold text-white bg-[#DC0600] hover:bg-[#B80500] rounded-lg transition-colors whitespace-nowrap cursor-pointer"
+                    >
+                      <PlusCircle className="w-3.5 h-3.5" />
+                      <span>Book Wash</span>
+                    </button>
+                  )}
                 </>
               ) : (
                 <div className="flex items-center gap-1 sm:gap-2">

@@ -7,6 +7,7 @@ interface FooterProps {
   copyrightText?: string;
   operatingHoursStart?: string;
   operatingHoursEnd?: string;
+  customerPortalOnly?: boolean;
   onSelectTab: (tab: ActiveTab) => void;
 }
 
@@ -16,6 +17,7 @@ export function Footer({
   copyrightText = 'Evolution Auto Care India. All prices quoted in INR.',
   operatingHoursStart = '06:30',
   operatingHoursEnd = '20:30',
+  customerPortalOnly = false,
   onSelectTab,
 }: FooterProps) {
   return (
@@ -47,19 +49,21 @@ export function Footer({
           <div className="md:col-span-3">
             <p className="text-xs font-semibold text-[#0A0A0C] mb-3">Quick Links</p>
             <div className="flex flex-col items-start gap-2 text-sm text-zinc-600">
-              <button
-                type="button"
-                onClick={() => onSelectTab('about')}
-                className="hover:text-[#C80600] transition-colors cursor-pointer"
-              >
-                About Us
-              </button>
+              {!customerPortalOnly && (
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('about')}
+                  className="hover:text-[#C80600] transition-colors cursor-pointer"
+                >
+                  About Us
+                </button>
+              )}
               <button
                 type="button"
                 onClick={() => onSelectTab('services')}
                 className="hover:text-[#C80600] transition-colors cursor-pointer"
               >
-                Services &amp; Pricing
+                Services
               </button>
               <button
                 type="button"
@@ -70,25 +74,34 @@ export function Footer({
               </button>
               <button
                 type="button"
-                onClick={() => onSelectTab('contact')}
-                className="hover:text-[#C80600] transition-colors cursor-pointer"
-              >
-                Contact Us
-              </button>
-              <button
-                type="button"
                 onClick={() => onSelectTab('book')}
                 className="hover:text-[#C80600] transition-colors cursor-pointer"
               >
-                Book a Wash
+                Book Wash
               </button>
               <button
                 type="button"
                 onClick={() => onSelectTab('plans')}
                 className="hover:text-[#C80600] transition-colors cursor-pointer"
               >
-                Monthly Plans
+                Plans
               </button>
+              <button
+                type="button"
+                onClick={() => onSelectTab('notifications')}
+                className="hover:text-[#C80600] transition-colors cursor-pointer"
+              >
+                Alerts
+              </button>
+              {!customerPortalOnly && (
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('contact')}
+                  className="hover:text-[#C80600] transition-colors cursor-pointer"
+                >
+                  Contact Us
+                </button>
+              )}
             </div>
           </div>
         </div>

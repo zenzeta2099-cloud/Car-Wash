@@ -58,7 +58,7 @@ import {
   type RoleInput,
   type SystemSettingsInput,
 } from './components/AdminPortalView';
-import { SERVICES, STATUS_LABELS, STUDIO_GARAGES } from './lib/catalog';
+import { MEMBERSHIP_PLANS, SERVICES, STATUS_LABELS, STUDIO_GARAGES } from './lib/catalog';
 import {
   ADMIN_EMAIL,
   auth,
@@ -81,9 +81,12 @@ import {
 } from './lib/rbac';
 import {
   DEFAULT_SITE_CONTENT,
+  defaultPlanSeeds,
   defaultServiceSeeds,
   defaultStudioGarageSeeds,
+  recordToMembershipPlan,
   recordToServiceDefinition,
+  type MembershipPlanInput,
   type PublicServiceInput,
   type SiteContentInput,
   type StudioGarageInput,
@@ -99,6 +102,7 @@ import {
   type EmployeeRole,
   type Garage,
   type MembershipPlanId,
+  type MembershipPlanRecord,
   type NotificationCategory,
   type NotificationItem,
   type NotificationPrefs,
@@ -180,6 +184,7 @@ interface ConfirmedBookingSummary {
   garageName: string;
   area: string;
   city: string;
+  state?: string;
   slotDate: string;
   slotTime: SlotTime;
   status: BookingStatus;
@@ -193,14 +198,16 @@ function buildBookingNotificationBody(params: {
   garageName?: string;
   area?: string;
   city?: string;
+  state?: string;
   slotDate: string;
   slotTime: string;
   statusLabel: string;
   extra?: string;
 }): string {
+  const locationParts = [params.area, params.city, params.state].filter(Boolean).join(', ');
   const garagePart = params.garageName
-    ? `${params.garageName}${params.city ? ` (${params.area ? `${params.area}, ` : ''}${params.city})` : ''}`
-    : `${params.area ? `${params.area}, ` : ''}${params.city || 'Assigned garage'}`;
+    ? `${params.garageName}${locationParts ? ` (${locationParts})` : ''}`
+    : locationParts || 'Assigned garage';
   const base = `Booking ID: ${params.bookingNumber} | Service: ${params.serviceName} | Garage: ${garagePart} | Slot: ${params.slotDate} ${params.slotTime} | Status: ${params.statusLabel}`;
   return clampText(params.extra ? `${base}. ${params.extra}` : `${base}.`, VALIDATION_LIMITS.NOTIF_BODY_MAX);
 }
@@ -235,6 +242,7 @@ function EvolutionApp() {
   const [systemSettings, setSystemSettings] = useState<SystemSettingsInput>(DEFAULT_SYSTEM_SETTINGS);
   const [siteContent, setSiteContent] = useState<SiteContentInput>(DEFAULT_SITE_CONTENT);
   const [serviceRecords, setServiceRecords] = useState<PublicServiceRecord[]>([]);
+  const [planRecords, setPlanRecords] = useState<MembershipPlanRecord[]>([]);
   const [liveStudioGarages, setLiveStudioGarages] = useState<StudioGarage[]>([]);
   const [bookingsLoading, setBookingsLoading] = useState(false);
   const [adminDataLoading, setAdminDataLoading] = useState(false);
@@ -251,6 +259,7 @@ function EvolutionApp() {
   const [savingPlan, setSavingPlan] = useState<MembershipPlanId | null>(null);
   const [lastConfirmedBooking, setLastConfirmedBooking] = useState<ConfirmedBookingSummary | null>(null);
   const [bookingSearchQuery, setBookingSearchQuery] = useState('');
+  const [bookingsSubTab, setBookingsSubTab] = useState<'new' | 'history'>('new');
 
   const [toast, setToast] = useState<string | null>(null);
 
@@ -258,6 +267,11 @@ function EvolutionApp() {
     if (serviceRecords.length === 0) return SERVICES;
     return serviceRecords.map((rec, idx) => recordToServiceDefinition(rec, idx));
   }, [serviceRecords]);
+
+  const effectivePlans = useMemo(() => {
+    if (planRecords.length === 0) return MEMBERSHIP_PLANS;
+    return planRecords.map((rec) => recordToMembershipPlan(rec));
+  }, [planRecords]);
 
   const effectiveStudioGarages = useMemo(
     () => (liveStudioGarages.length > 0 ? liveStudioGarages : STUDIO_GARAGES),
@@ -336,6 +350,21 @@ function EvolutionApp() {
       },
     );
 
+    const unsubPlans = onSnapshot(
+      collection(db, 'plans'),
+      (snap) => {
+        const list: MembershipPlanRecord[] = snap.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<MembershipPlanRecord, 'id'>),
+        }));
+        list.sort((a, b) => (a.sortOrder ?? 99) - (b.sortOrder ?? 99));
+        setPlanRecords(list);
+      },
+      () => {
+        // fallback cleanly to default plans
+      },
+    );
+
     const unsubGarages = onSnapshot(
       collection(db, 'studioGarages'),
       (snap) => {
@@ -366,6 +395,7 @@ function EvolutionApp() {
       unsubSettings();
       unsubContent();
       unsubServices();
+      unsubPlans();
       unsubGarages();
     };
   }, []);
@@ -775,15 +805,15 @@ function EvolutionApp() {
         return;
       }
 
-      // Customer Portal
+      // Customer Portal — load ONLY the signed-in customer's own records
+      setAdminMode(false);
+      setAllBookings([]);
+      setAllCustomers([]);
       void ensureUserProfile(user);
       void loadGarages(user.uid);
       void loadVehicles(user.uid);
       void loadBookings(user.uid);
       void loadNotifications(user.uid);
-      if (singleAdmin) {
-        void loadAdminData();
-      }
     })();
     return () => {
       cancelled = true;
@@ -849,10 +879,17 @@ function EvolutionApp() {
           writeHash('');
           showToast(`Signed in as ${emp.roleName || 'Employee'}.`);
         } else {
+          const welcomeName =
+            cred.user.displayName?.trim() ||
+            cred.user.email?.split('@')[0] ||
+            'Customer';
+          setAdminMode(false);
+          setAllBookings([]);
+          setAllCustomers([]);
           setActiveTab('services');
           setLoginScreen(null);
           writeHash('');
-          showToast('Signed in to Customer Portal.');
+          showToast(`Welcome to Evolution Auto Spa, ${welcomeName}!`);
         }
       } catch (err) {
         const msg = err instanceof Error ? err.message : 'Sign-in cancelled.';
@@ -1185,6 +1222,7 @@ function EvolutionApp() {
           serviceName: payload.serviceName,
           mode: payload.mode,
           addOns: payload.addOns,
+          state: clampText(payload.state || '', VALIDATION_LIMITS.STATE_MAX),
           city: payload.city,
           area: payload.area,
           address: payload.address,
@@ -1245,6 +1283,7 @@ function EvolutionApp() {
               garageName: payload.garageName,
               area: payload.area,
               city: payload.city,
+              state: payload.state,
               slotDate: payload.slotDate,
               slotTime: payload.slotTime,
               statusLabel: STATUS_LABELS.scheduled,
@@ -1263,6 +1302,7 @@ function EvolutionApp() {
           garageName: payload.garageName || 'Evolution Auto Spa',
           area: payload.area,
           city: payload.city,
+          state: payload.state,
           slotDate: payload.slotDate,
           slotTime: payload.slotTime,
           status: 'scheduled',
@@ -1270,11 +1310,12 @@ function EvolutionApp() {
           channelLabel,
         });
         setBookingSearchQuery('');
+        setBookingsSubTab('history');
 
         await Promise.all([
           ensureUserProfile(user),
           loadBookings(user.uid),
-          isSingleAdmin ? loadAdminData() : Promise.resolve(),
+          portalMode === 'admin' && isSingleAdmin ? loadAdminData() : Promise.resolve(),
         ]);
         showToast(`Booking confirmed (${bookingNumber}).`);
         setAdminMode(false);
@@ -1322,6 +1363,7 @@ function EvolutionApp() {
                 garageName: target.garageName,
                 area: target.area,
                 city: target.city,
+                state: target.state,
                 slotDate: target.slotDate,
                 slotTime: target.slotTime,
                 statusLabel: STATUS_LABELS.cancelled,
@@ -1369,6 +1411,7 @@ function EvolutionApp() {
                 garageName: target.garageName,
                 area: target.area,
                 city: target.city,
+                state: target.state,
                 slotDate: payload.slotDate,
                 slotTime: payload.slotTime,
                 statusLabel: STATUS_LABELS[target.status],
@@ -1450,6 +1493,7 @@ function EvolutionApp() {
               garageName: target.garageName,
               area: target.area,
               city: target.city,
+              state: target.state,
               slotDate: target.slotDate,
               slotTime: target.slotTime,
               statusLabel,
@@ -1700,6 +1744,7 @@ function EvolutionApp() {
               garageName: prev.garageName,
               area: prev.area,
               city: prev.city,
+              state: prev.state,
               slotDate: input.slotDate,
               slotTime: input.slotTime,
               statusLabel,
@@ -1837,6 +1882,57 @@ function EvolutionApp() {
       showToast('Default services loaded into catalog.');
     } catch (error) {
       handleFirestoreError(error, OperationType.WRITE, 'services');
+    }
+  }, [isSingleAdmin, showToast]);
+
+  const handleSavePlan = useCallback(
+    async (input: MembershipPlanInput) => {
+      if (!isSingleAdmin) return;
+      const docId = input.id || `plan_${Date.now()}`;
+      try {
+        const { id: _ignored, ...fields } = input;
+        void _ignored;
+        await setDoc(doc(db, 'plans', docId), {
+          ...fields,
+          updatedAt: serverTimestamp(),
+        });
+        showToast(`Plan "${input.name}" saved.`);
+      } catch (error) {
+        handleFirestoreError(error, OperationType.WRITE, `plans/${docId}`);
+      }
+    },
+    [isSingleAdmin, showToast],
+  );
+
+  const handleDeletePlan = useCallback(
+    async (planId: string) => {
+      if (!isSingleAdmin) return;
+      try {
+        await deleteDoc(doc(db, 'plans', planId));
+        showToast('Plan deleted.');
+      } catch (error) {
+        handleFirestoreError(error, OperationType.DELETE, `plans/${planId}`);
+      }
+    },
+    [isSingleAdmin, showToast],
+  );
+
+  const handleSeedDefaultPlans = useCallback(async () => {
+    if (!isSingleAdmin) return;
+    try {
+      const seeds = defaultPlanSeeds();
+      const batch = writeBatch(db);
+      for (const p of seeds) {
+        const { id, ...fields } = p;
+        batch.set(doc(db, 'plans', id), {
+          ...fields,
+          updatedAt: serverTimestamp(),
+        });
+      }
+      await batch.commit();
+      showToast('Default plans loaded into catalog.');
+    } catch (error) {
+      handleFirestoreError(error, OperationType.WRITE, 'plans');
     }
   }, [isSingleAdmin, showToast]);
 
@@ -1999,20 +2095,34 @@ function EvolutionApp() {
     [user, handleOpenLoginChooser, ensureUserProfile, showToast],
   );
 
+  const CUSTOMER_PORTAL_TABS: ActiveTab[] = [
+    'services',
+    'garage',
+    'bookings',
+    'plans',
+    'notifications',
+  ];
+
   function navigateAppTab(tab: ActiveTab) {
+    const resolvedTab: ActiveTab = tab === 'book' ? 'bookings' : tab;
+    if (tab === 'book') {
+      setBookingsSubTab('new');
+    }
     if (
       user &&
       portalMode === 'admin' &&
       isSingleAdmin &&
-      tab !== 'about' &&
-      tab !== 'contact'
+      resolvedTab !== 'about' &&
+      resolvedTab !== 'contact'
     ) {
-      setAdminTab(tab === 'bookings' ? 'user_bookings' : tab);
+      setAdminTab(resolvedTab === 'bookings' ? 'user_bookings' : resolvedTab);
+    } else if (portalMode === 'customer' && !CUSTOMER_PORTAL_TABS.includes(resolvedTab)) {
+      setActiveTab('services');
     } else {
-      if (portalMode === 'admin' && (tab === 'about' || tab === 'contact')) {
+      if (portalMode === 'admin' && (resolvedTab === 'about' || resolvedTab === 'contact')) {
         persistPortalMode('customer');
       }
-      setActiveTab(tab);
+      setActiveTab(resolvedTab);
     }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
@@ -2021,12 +2131,13 @@ function EvolutionApp() {
     if (serviceId) setPreselectedServiceId(serviceId);
     if (vehicleId !== undefined) setPreselectedVehicleId(vehicleId);
     if (garageId !== undefined) setPreselectedGarageId(garageId);
-    navigateAppTab('book');
+    setBookingsSubTab('new');
+    navigateAppTab('bookings');
   }
 
   const ADMIN_TO_APP_TAB: Partial<Record<AdminPortalTab, ActiveTab>> = {
     services: 'services',
-    book: 'book',
+    book: 'bookings',
     garage: 'garage',
     user_bookings: 'bookings',
     plans: 'plans',
@@ -2036,9 +2147,18 @@ function EvolutionApp() {
   const isAdminViewingAppModule = Boolean(
     user && portalMode === 'admin' && isSingleAdmin && ADMIN_TO_APP_TAB[adminTab],
   );
-  const visibleAppTab: ActiveTab = isAdminViewingAppModule
+  const rawVisibleTab: ActiveTab = isAdminViewingAppModule
     ? (ADMIN_TO_APP_TAB[adminTab] as ActiveTab)
     : activeTab;
+  const visibleAppTab: ActiveTab =
+    !isAdminViewingAppModule && portalMode === 'customer' && !CUSTOMER_PORTAL_TABS.includes(rawVisibleTab)
+      ? 'services'
+      : rawVisibleTab;
+  const customerWelcomeName =
+    userProfile?.displayName?.trim() ||
+    user?.displayName?.trim() ||
+    user?.email?.split('@')[0] ||
+    'Customer';
 
   const currentPrefs: NotificationPrefs = {
     notifyBookingConfirm: userProfile?.notifyBookingConfirm ?? true,
@@ -2216,8 +2336,7 @@ function EvolutionApp() {
         employeeRoleName={employeeRecord?.roleName}
         adminTab={adminTab}
         onSelectTab={(tab) => {
-          setActiveTab(tab);
-          window.scrollTo({ top: 0, behavior: 'smooth' });
+          navigateAppTab(tab);
         }}
         onSelectEmployeeTab={(tab) => {
           setEmployeeTab(tab);
@@ -2252,6 +2371,7 @@ function EvolutionApp() {
             systemSettings={systemSettings}
             siteContent={siteContent}
             serviceRecords={serviceRecords}
+            planRecords={planRecords}
             studioGarages={liveStudioGarages}
             loading={adminDataLoading}
             onUpdateBookingStatus={handleAdminUpdateStatus}
@@ -2271,6 +2391,9 @@ function EvolutionApp() {
             onSavePublicService={handleSavePublicService}
             onDeletePublicService={handleDeletePublicService}
             onSeedDefaultServices={handleSeedDefaultServices}
+            onSavePlan={handleSavePlan}
+            onDeletePlan={handleDeletePlan}
+            onSeedDefaultPlans={handleSeedDefaultPlans}
             onSaveStudioGarage={handleSaveStudioGarage}
             onDeleteStudioGarage={handleDeleteStudioGarage}
             onSeedDefaultStudioGarages={handleSeedDefaultStudioGarages}
@@ -2287,6 +2410,30 @@ function EvolutionApp() {
           />
         ) : (
           <>
+        {!isAdminViewingAppModule && portalMode === 'customer' && (
+          <div className="max-w-[1200px] mx-auto px-4 sm:px-6 pt-5">
+            <div className="bg-white border border-zinc-200 border-l-4 border-l-[#DC0600] rounded-xl px-5 py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="min-w-0">
+                <p className="font-display text-lg sm:text-xl font-bold text-[#0A0A0C] tracking-tight truncate">
+                  Welcome to Evolution Auto Spa, {customerWelcomeName}!
+                </p>
+                <p className="text-xs text-zinc-600 mt-0.5">
+                  Browse services, manage your garages, book a wash, review plans, and track your own alerts.
+                </p>
+              </div>
+              {unreadCount > 0 && visibleAppTab !== 'notifications' && (
+                <button
+                  type="button"
+                  onClick={() => navigateAppTab('notifications')}
+                  className="self-start sm:self-auto px-3 py-1.5 text-xs font-semibold text-[#C80600] bg-[#DC0600]/[0.08] hover:bg-[#DC0600]/[0.14] rounded-lg transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  {unreadCount} new {unreadCount === 1 ? 'alert' : 'alerts'}
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
         {!systemSettings.bookingsEnabled && (
           <div className="max-w-[1180px] mx-auto px-4 sm:px-6 pt-4">
             <div className="bg-amber-50 border border-amber-200 text-amber-900 rounded-xl px-4 py-3 text-xs font-medium">
@@ -2318,6 +2465,8 @@ function EvolutionApp() {
               onSelectServiceToBook={(svcId) => goToBook(svcId)}
             />
             <PlansSection
+              plans={effectivePlans}
+              gstRatePercent={systemSettings.gstRatePercent}
               currentPlan={userProfile?.membershipPlan || 'none'}
               savingPlan={savingPlan}
               isSignedIn={Boolean(user)}
@@ -2329,26 +2478,10 @@ function EvolutionApp() {
               copyrightText={siteContent.copyrightText}
               operatingHoursStart={systemSettings.operatingHoursStart}
               operatingHoursEnd={systemSettings.operatingHoursEnd}
+              customerPortalOnly={!isAdminViewingAppModule}
               onSelectTab={(tab) => navigateAppTab(tab)}
             />
           </>
-        )}
-
-        {visibleAppTab === 'book' && (
-          <BookingFlow
-            garages={garages}
-            vehicles={vehicles}
-            userProfile={userProfile}
-            userDisplayName={user?.displayName || ''}
-            isSignedIn={Boolean(user)}
-            initialServiceId={preselectedServiceId}
-            initialVehicleId={preselectedVehicleId}
-            initialGarageId={preselectedGarageId}
-            initialVehicleType={selectedVehicleType}
-            onSignIn={handleOpenLoginChooser}
-            onQuickAddVehicle={handleAddVehicle}
-            onCreateBooking={handleCreateBooking}
-          />
         )}
 
         {visibleAppTab === 'garage' && (
@@ -2386,6 +2519,7 @@ function EvolutionApp() {
               copyrightText={siteContent.copyrightText}
               operatingHoursStart={systemSettings.operatingHoursStart}
               operatingHoursEnd={systemSettings.operatingHoursEnd}
+              customerPortalOnly={!isAdminViewingAppModule}
               onSelectTab={(tab) => navigateAppTab(tab)}
             />
           </>
@@ -2438,18 +2572,39 @@ function EvolutionApp() {
         {visibleAppTab === 'bookings' && (
           <BookingsView
             bookings={bookings}
-            allBookings={allBookings}
+            allBookings={isAdminViewingAppModule ? allBookings : []}
             loading={bookingsLoading}
             isSignedIn={Boolean(user)}
-            isAdmin={isSingleAdmin}
-            adminMode={adminMode}
+            isAdmin={isAdminViewingAppModule && isSingleAdmin}
+            adminMode={isAdminViewingAppModule && adminMode}
+            activeSubTab={bookingsSubTab}
+            onChangeSubTab={setBookingsSubTab}
+            bookWashNode={
+              <BookingFlow
+                embedded
+                garages={garages}
+                vehicles={vehicles}
+                userProfile={userProfile}
+                userDisplayName={user?.displayName || ''}
+                isSignedIn={Boolean(user)}
+                initialServiceId={preselectedServiceId}
+                initialVehicleId={preselectedVehicleId}
+                initialGarageId={preselectedGarageId}
+                initialVehicleType={selectedVehicleType}
+                onSignIn={handleOpenLoginChooser}
+                onQuickAddVehicle={handleAddVehicle}
+                onCreateBooking={handleCreateBooking}
+                services={effectiveServices}
+                gstRatePercent={systemSettings.gstRatePercent}
+              />
+            }
             confirmedBooking={lastConfirmedBooking}
             initialSearchQuery={bookingSearchQuery}
             onSearchQueryChange={setBookingSearchQuery}
             onDismissConfirmation={() => setLastConfirmedBooking(null)}
             onToggleAdminMode={setAdminMode}
             onSignIn={handleOpenLoginChooser}
-            onBookNew={() => goToBook('snow_foam')}
+            onBookNew={() => setBookingsSubTab('new')}
             onCancelBooking={handleCancelBooking}
             onRescheduleBooking={handleRescheduleBooking}
             onSubmitReview={handleSubmitReview}
@@ -2459,6 +2614,8 @@ function EvolutionApp() {
 
         {visibleAppTab === 'plans' && (
           <PlansSection
+            plans={effectivePlans}
+            gstRatePercent={systemSettings.gstRatePercent}
             currentPlan={userProfile?.membershipPlan || 'none'}
             savingPlan={savingPlan}
             isSignedIn={Boolean(user)}
@@ -2492,6 +2649,7 @@ function EvolutionApp() {
             onDeleteNotification={handleDeleteNotification}
             onOpenBooking={(bookingNumber) => {
               setBookingSearchQuery(bookingNumber || '');
+              setBookingsSubTab('history');
               navigateAppTab('bookings');
             }}
           />

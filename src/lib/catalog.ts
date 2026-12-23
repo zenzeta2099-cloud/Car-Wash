@@ -274,7 +274,11 @@ export const MEMBERSHIP_PLANS: MembershipPlan[] = [
     id: 'spark',
     name: 'Spark Monthly',
     audience: 'For daily office commuters in apartments',
+    description:
+      'Consistent doorstep exterior care designed for gated societies with water-saving eco washes.',
     monthlyPrice: 1299,
+    validityPeriod: 'Monthly (30 days)',
+    billingSuffix: '/ month',
     washesPerMonth: '4 exterior washes / month',
     features: [
       '3 Express Waterless Eco Shines + 1 Snow Foam Wash',
@@ -282,12 +286,18 @@ export const MEMBERSHIP_PLANS: MembershipPlan[] = [
       'Priority morning slot booking (7:00 AM & 9:00 AM)',
       'Zero surge charges during festival weekends',
     ],
+    isActive: true,
+    sortOrder: 1,
   },
   {
     id: 'monsoon',
     name: 'Monsoon Guard',
     audience: 'For SUVs, highway drivers & coastal cities',
+    description:
+      'Our most popular all-weather package pairing high-pressure foam washes with underbody protection.',
     monthlyPrice: 2199,
+    validityPeriod: 'Monthly (30 days)',
+    billingSuffix: '/ month',
     washesPerMonth: '4 washes + underbody rinse',
     features: [
       '3 High-Pressure Snow Foam Washes at doorstep',
@@ -296,12 +306,18 @@ export const MEMBERSHIP_PLANS: MembershipPlan[] = [
       'Flat 15% off interior steam & add-ons',
     ],
     recommended: true,
+    isActive: true,
+    sortOrder: 2,
   },
   {
     id: 'studio',
     name: 'Studio Collector',
     audience: 'For luxury sedans, EVs & weekend cars',
+    description:
+      'Concierge-level RO water washes, cabin sanitization, and studio bay attention for enthusiast vehicles.',
     monthlyPrice: 3899,
+    validityPeriod: 'Monthly (30 days)',
+    billingSuffix: '/ month',
     washesPerMonth: '4 full care sessions / month',
     features: [
       '4 Snow Foam Washes with deionized RO water',
@@ -309,6 +325,8 @@ export const MEMBERSHIP_PLANS: MembershipPlan[] = [
       'Quarterly hard-water scale removal included',
       'Dedicated master detailer & free studio bay pickup',
     ],
+    isActive: true,
+    sortOrder: 3,
   },
 ];
 
@@ -319,13 +337,16 @@ export function calculateBookingTotals(
   vehicleType: VehicleType,
   mode: 'doorstep' | 'studio',
   addOnIds: string[],
+  servicesList: ServiceDefinition[] = SERVICES,
+  gstRatePercent?: number,
 ): {
   basePrice: number;
   addOnTotal: number;
   gstAmount: number;
   totalAmount: number;
 } {
-  const service = SERVICES.find((s) => s.id === serviceId) ?? SERVICES[0];
+  const catalog = servicesList.length > 0 ? servicesList : SERVICES;
+  const service = catalog.find((s) => s.id === serviceId) ?? catalog[0];
   const base = service.prices[vehicleType];
   // Studio mode includes a small bay prep fee discount of ₹0; doorstep stays transparent
   const modeAdjustment = mode === 'doorstep' ? 0 : 0;
@@ -335,7 +356,11 @@ export function calculateBookingTotals(
     return sum + (found ? found.price : 0);
   }, 0);
   const taxable = basePrice + addOnTotal;
-  const gstAmount = Math.round(taxable * GST_RATE);
+  const effectiveRate =
+    typeof gstRatePercent === 'number' && Number.isFinite(gstRatePercent)
+      ? Math.max(0, Math.min(28, gstRatePercent)) / 100
+      : GST_RATE;
+  const gstAmount = Math.round(taxable * effectiveRate);
   const totalAmount = taxable + gstAmount;
   return { basePrice, addOnTotal, gstAmount, totalAmount };
 }
