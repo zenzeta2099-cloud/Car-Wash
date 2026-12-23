@@ -93,6 +93,15 @@ export function Footer({
               >
                 Alerts
               </button>
+              {customerPortalOnly && (
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('account')}
+                  className="hover:text-[#C80600] transition-colors cursor-pointer"
+                >
+                  Profile
+                </button>
+              )}
               {!customerPortalOnly && (
                 <button
                   type="button"

@@ -38,6 +38,8 @@ export const VALIDATION_LIMITS = {
   BUSINESS_NAME_MAX: 60,
   TIME_MAX: 16,
   MESSAGE_MAX: 240,
+  PHOTO_URL_MAX: 500,
+  AVATAR_DATA_URL_MAX: 40000,
 } as const;
 
 export const VALIDATION_PATTERNS = {
@@ -48,6 +50,8 @@ export const VALIDATION_PATTERNS = {
   DATE: /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/,
   GSTIN: /^[0-9]{2}[A-Z]{5}[0-9]{4}[A-Z]{1}[1-9A-Z]{1}Z[0-9A-Z]{1}$/,
   BOOKING_NUMBER: /^EVO-[0-9]{8}-[A-Z0-9]{6}$/,
+  HTTPS_URL: /^https:\/\/[^\s]+$/i,
+  AVATAR_DATA_URL: /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/,
 } as const;
 
 export function normalizeGstin(raw: string): string {
@@ -57,6 +61,23 @@ export function normalizeGstin(raw: string): string {
 export function isValidOptionalGstin(raw: string): boolean {
   const clean = normalizeGstin(raw);
   return clean.length === 0 || (clean.length === 15 && VALIDATION_PATTERNS.GSTIN.test(clean));
+}
+
+export function isValidOptionalPhotoUrl(raw: string): boolean {
+  const clean = raw.trim();
+  return (
+    clean.length === 0 ||
+    (clean.length <= VALIDATION_LIMITS.PHOTO_URL_MAX &&
+      VALIDATION_PATTERNS.HTTPS_URL.test(clean))
+  );
+}
+
+export function isValidAvatarDataUrl(raw: string): boolean {
+  return (
+    raw.length > 0 &&
+    raw.length <= VALIDATION_LIMITS.AVATAR_DATA_URL_MAX &&
+    VALIDATION_PATTERNS.AVATAR_DATA_URL.test(raw)
+  );
 }
 
 export function normalizePlate(raw: string): string {

@@ -44,6 +44,10 @@ import {
   AccountRegistrationView,
   type RegistrationPayload,
 } from './components/AccountRegistrationView';
+import {
+  CustomerProfileView,
+  type CustomerProfileSavePayload,
+} from './components/CustomerProfileView';
 import { Footer } from './components/Footer';
 import { AboutUsView } from './components/AboutUsView';
 import { StudioGaragesDirectory } from './components/StudioGaragesDirectory';
@@ -229,6 +233,7 @@ function EvolutionApp() {
   const [employeeRecord, setEmployeeRecord] = useState<EmployeeRecord | null>(null);
 
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
+  const [avatarDataUrl, setAvatarDataUrl] = useState<string | null>(null);
   const [garages, setGarages] = useState<Garage[]>([]);
   const [garagesLoading, setGaragesLoading] = useState(false);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -494,6 +499,20 @@ function EvolutionApp() {
       }
     } catch (error) {
       handleFirestoreError(error, OperationType.GET, `users/${currentUser.uid}`);
+    }
+  }, []);
+
+  const loadUserAvatar = useCallback(async (uid: string) => {
+    try {
+      const snap = await getDoc(doc(db, 'users', uid, 'media', 'avatar'));
+      if (snap.exists()) {
+        const data = snap.data() as { dataUrl?: string };
+        setAvatarDataUrl(typeof data.dataUrl === 'string' && data.dataUrl ? data.dataUrl : null);
+      } else {
+        setAvatarDataUrl(null);
+      }
+    } catch {
+      setAvatarDataUrl(null);
     }
   }, []);
 
@@ -810,6 +829,7 @@ function EvolutionApp() {
       setAllBookings([]);
       setAllCustomers([]);
       void ensureUserProfile(user);
+      void loadUserAvatar(user.uid);
       void loadGarages(user.uid);
       void loadVehicles(user.uid);
       void loadBookings(user.uid);
@@ -825,6 +845,7 @@ function EvolutionApp() {
     lookupEmployeeRecord,
     persistPortalMode,
     ensureUserProfile,
+    loadUserAvatar,
     loadGarages,
     loadVehicles,
     loadBookings,
@@ -970,6 +991,7 @@ function EvolutionApp() {
 
   const handleSignOut = useCallback(async () => {
     await signOut(auth);
+    setAvatarDataUrl(null);
     persistPortalMode('customer');
     setLoginScreen(null);
     setPublicPage('home');
@@ -977,10 +999,11 @@ function EvolutionApp() {
     showToast('Signed out.');
   }, [persistPortalMode, showToast]);
 
-  // --- Multi-Garage CRUD ---
+  // --- Multi-Garage CRUD (Admin-only) ---
   const handleAddGarage = useCallback(
     async (input: GarageInput): Promise<Garage> => {
       if (!user) throw new Error('Sign in required.');
+      if (!isSingleAdmin) throw new Error('Only administrators can add or register garages.');
       try {
         if (input.isDefault && garages.some((g) => g.isDefault)) {
           const batch = writeBatch(db);
@@ -1019,12 +1042,12 @@ function EvolutionApp() {
         handleFirestoreError(error, OperationType.CREATE, 'garages');
       }
     },
-    [user, garages, loadGarages, showToast],
+    [user, isSingleAdmin, garages, loadGarages, showToast],
   );
 
   const handleUpdateGarage = useCallback(
     async (id: string, input: GarageInput) => {
-      if (!user) return;
+      if (!user || !isSingleAdmin) return;
       try {
         if (input.isDefault) {
           const batch = writeBatch(db);
@@ -1056,12 +1079,12 @@ function EvolutionApp() {
         handleFirestoreError(error, OperationType.UPDATE, `garages/${id}`);
       }
     },
-    [user, garages, loadGarages, showToast],
+    [user, isSingleAdmin, garages, loadGarages, showToast],
   );
 
   const handleSetDefaultGarage = useCallback(
     async (id: string) => {
-      if (!user) return;
+      if (!user || !isSingleAdmin) return;
       try {
         const batch = writeBatch(db);
         garages.forEach((g) => {
@@ -1077,12 +1100,12 @@ function EvolutionApp() {
         handleFirestoreError(error, OperationType.UPDATE, `garages/${id}`);
       }
     },
-    [user, garages, loadGarages, showToast],
+    [user, isSingleAdmin, garages, loadGarages, showToast],
   );
 
   const handleDeleteGarage = useCallback(
     async (id: string) => {
-      if (!user) return;
+      if (!user || !isSingleAdmin) return;
       try {
         await deleteDoc(doc(db, 'garages', id));
         await loadGarages(user.uid);
@@ -1091,7 +1114,7 @@ function EvolutionApp() {
         handleFirestoreError(error, OperationType.DELETE, `garages/${id}`);
       }
     },
-    [user, loadGarages, showToast],
+    [user, isSingleAdmin, loadGarages, showToast],
   );
 
   // --- Vehicles CRUD ---
@@ -1198,6 +1221,47 @@ function EvolutionApp() {
       }
     },
     [user, ensureUserProfile, pushNotificationRecord, showToast],
+  );
+
+  const handleSaveCustomerProfile = useCallback(
+    async (payload: CustomerProfileSavePayload) => {
+      if (!user) return;
+      try {
+        await updateDoc(doc(db, 'users', user.uid), {
+          displayName: payload.displayName,
+          phone: payload.phone,
+          altPhone: payload.altPhone,
+          customerType: payload.customerType,
+          gstin: payload.gstin,
+          defaultState: payload.defaultState,
+          defaultCity: payload.defaultCity,
+          defaultArea: payload.defaultArea,
+          defaultAddress: payload.defaultAddress,
+          defaultPincode: payload.defaultPincode,
+          photoUrl: payload.photoUrl,
+          isRegistered: true,
+          updatedAt: serverTimestamp(),
+        });
+
+        const avatarRef = doc(db, 'users', user.uid, 'media', 'avatar');
+        if (typeof payload.avatarDataUrl === 'string' && payload.avatarDataUrl) {
+          await setDoc(avatarRef, {
+            dataUrl: payload.avatarDataUrl,
+            updatedAt: serverTimestamp(),
+          });
+          setAvatarDataUrl(payload.avatarDataUrl);
+        } else if (payload.avatarDataUrl === null) {
+          await deleteDoc(avatarRef).catch(() => {});
+          setAvatarDataUrl(null);
+        }
+
+        await ensureUserProfile(user);
+        showToast('Profile saved.');
+      } catch (error) {
+        handleFirestoreError(error, OperationType.UPDATE, `users/${user.uid}`);
+      }
+    },
+    [user, ensureUserProfile, showToast],
   );
 
   // --- Bookings CRUD ---
@@ -2101,6 +2165,7 @@ function EvolutionApp() {
     'bookings',
     'plans',
     'notifications',
+    'account',
   ];
 
   function navigateAppTab(tab: ActiveTab) {
@@ -2159,6 +2224,13 @@ function EvolutionApp() {
     user?.displayName?.trim() ||
     user?.email?.split('@')[0] ||
     'Customer';
+  const resolvedCustomerAvatarUrl =
+    avatarDataUrl || userProfile?.photoUrl?.trim() || user?.photoURL || '';
+  const activePlanName = useMemo(() => {
+    const planId = userProfile?.membershipPlan || 'none';
+    if (!planId || planId === 'none') return 'None';
+    return effectivePlans.find((p) => p.id === planId)?.name || planId;
+  }, [userProfile?.membershipPlan, effectivePlans]);
 
   const currentPrefs: NotificationPrefs = {
     notifyBookingConfirm: userProfile?.notifyBookingConfirm ?? true,
@@ -2360,6 +2432,7 @@ function EvolutionApp() {
           setAdminTab('bookings');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
+        customerAvatarUrl={resolvedCustomerAvatarUrl}
       >
         {user && portalMode === 'admin' && isSingleAdmin && !isAdminViewingAppModule ? (
           <AdminPortalView
@@ -2418,7 +2491,7 @@ function EvolutionApp() {
                   Welcome to Evolution Auto Spa, {customerWelcomeName}!
                 </p>
                 <p className="text-xs text-zinc-600 mt-0.5">
-                  Browse services, manage your garages, book a wash, review plans, and track your own alerts.
+                  Browse services, view garages & vehicles, book a wash, review plans, manage your profile, and track your alerts.
                 </p>
               </div>
               {unreadCount > 0 && visibleAppTab !== 'notifications' && (
@@ -2504,6 +2577,7 @@ function EvolutionApp() {
               onBookVehicle={(vehicleId, garageId) =>
                 goToBook(preselectedServiceId, vehicleId, garageId)
               }
+              allowGarageManagement={isAdminViewingAppModule}
             />
             <StudioGaragesDirectory
               studioGarages={effectiveStudioGarages}
@@ -2655,21 +2729,37 @@ function EvolutionApp() {
           />
         )}
 
-        {visibleAppTab === 'account' && (
-          <AccountRegistrationView
-            isSignedIn={Boolean(user)}
-            userEmail={user?.email || ''}
-            userProfile={userProfile}
-            garageCount={garages.length}
-            vehicleCount={vehicles.length}
-            bookingCount={bookings.length}
-            onSignIn={handleOpenLoginChooser}
-            onSignOut={() => void handleSignOut()}
-            onSaveRegistration={handleSaveRegistration}
-            onOpenGarages={() => navigateAppTab('garage')}
-            onOpenNotifications={() => navigateAppTab('notifications')}
-          />
-        )}
+        {visibleAppTab === 'account' &&
+          (isAdminViewingAppModule ? (
+            <AccountRegistrationView
+              isSignedIn={Boolean(user)}
+              userEmail={user?.email || ''}
+              userProfile={userProfile}
+              garageCount={garages.length}
+              vehicleCount={vehicles.length}
+              bookingCount={bookings.length}
+              onSignIn={handleOpenLoginChooser}
+              onSignOut={() => void handleSignOut()}
+              onSaveRegistration={handleSaveRegistration}
+              onOpenGarages={() => navigateAppTab('garage')}
+              onOpenNotifications={() => navigateAppTab('notifications')}
+            />
+          ) : (
+            <CustomerProfileView
+              userEmail={user?.email || ''}
+              googlePhotoUrl={user?.photoURL || ''}
+              userProfile={userProfile}
+              avatarDataUrl={avatarDataUrl}
+              vehicleCount={vehicles.length}
+              bookingCount={bookings.length}
+              unreadAlertsCount={unreadCount}
+              activePlanName={activePlanName}
+              onSaveProfile={handleSaveCustomerProfile}
+              onOpenBookings={() => navigateAppTab('bookings')}
+              onOpenAlerts={() => navigateAppTab('notifications')}
+              onOpenPlans={() => navigateAppTab('plans')}
+            />
+          ))}
           </>
         )}
       </AppShell>

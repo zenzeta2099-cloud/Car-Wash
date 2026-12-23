@@ -20,6 +20,7 @@ import {
   ShieldAlert,
   ShieldCheck,
   UserCheck,
+  UserCircle,
   UserCog,
   Users,
   Wrench,
@@ -31,7 +32,6 @@ import type {
   EmployeePortalTab,
   PortalMode,
 } from '../lib/types';
-import { PWAInstallButton } from './PWAInstallButton';
 
 interface AppShellProps {
   portalMode: PortalMode;
@@ -53,6 +53,7 @@ interface AppShellProps {
   onSignIn: () => void;
   onSignOut: () => void;
   onOpenAdminPortal: () => void;
+  customerAvatarUrl?: string;
   children: ReactNode;
 }
 
@@ -63,7 +64,7 @@ const TAB_TITLES: Record<ActiveTab, string> = {
   bookings: 'Book Wash',
   plans: 'Plans',
   notifications: 'Alerts',
-  account: 'Customer Account',
+  account: 'Profile',
   about: 'About Us',
   contact: 'Contact Us',
 };
@@ -103,6 +104,7 @@ const SIDEBAR_ITEMS: {
   { id: 'bookings', label: 'Book Wash', icon: CalendarCheck },
   { id: 'plans', label: 'Plans', icon: Repeat },
   { id: 'notifications', label: 'Alerts', icon: Bell },
+  { id: 'account', label: 'Profile', icon: UserCircle },
 ];
 
 const PUBLIC_NAV_ITEMS: {
@@ -124,9 +126,10 @@ const MOBILE_TABS: {
 }[] = [
   { id: 'services', label: 'Services', icon: Compass },
   { id: 'garage', label: 'Garages', icon: CarFront },
-  { id: 'bookings', label: 'Book Wash', icon: CalendarCheck },
+  { id: 'bookings', label: 'Book', icon: CalendarCheck },
   { id: 'plans', label: 'Plans', icon: Repeat },
   { id: 'notifications', label: 'Alerts', icon: Bell },
+  { id: 'account', label: 'Profile', icon: UserCircle },
 ];
 
 const EMPLOYEE_ITEMS: {
@@ -201,6 +204,7 @@ export function AppShell({
   onSignIn,
   onSignOut,
   onOpenAdminPortal: _onOpenAdminPortal,
+  customerAvatarUrl = '',
   children,
 }: AppShellProps) {
   void _isAdmin;
@@ -481,12 +485,30 @@ export function AppShell({
                 </p>
               </button>
               ) : (
-                <div className="min-w-0 text-left">
-                  <p className="text-xs font-semibold truncate text-[#0A0A0C]">
-                    {user.displayName || firstName}
-                  </p>
-                  <p className="text-[11px] truncate text-zinc-500">{user.email}</p>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => onSelectTab('account')}
+                  className="flex items-center gap-2.5 min-w-0 text-left cursor-pointer hover:opacity-85 transition-opacity"
+                  aria-label="Open customer profile"
+                >
+                  {customerAvatarUrl ? (
+                    <img
+                      src={customerAvatarUrl}
+                      alt={user.displayName || firstName}
+                      className="w-8 h-8 rounded-full object-cover border border-zinc-200 shrink-0"
+                    />
+                  ) : (
+                    <span className="w-8 h-8 rounded-full bg-[#DC0600]/10 text-[#C80600] text-xs font-bold flex items-center justify-center shrink-0">
+                      {(user.displayName || firstName || 'C').charAt(0).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="min-w-0">
+                    <span className="block text-xs font-semibold truncate text-[#0A0A0C]">
+                      {user.displayName || firstName}
+                    </span>
+                    <span className="block text-[11px] truncate text-zinc-500">{user.email}</span>
+                  </span>
+                </button>
               )}
               <button
                 type="button"
@@ -656,7 +678,7 @@ export function AppShell({
                 : isEmployee
                   ? mobileEmpGridClass
                   : user
-                    ? 'grid-cols-5'
+                    ? 'grid-cols-6'
                     : 'grid-cols-4'
             }`}
           >

@@ -119,6 +119,23 @@ service cloud.firestore {
       );
     }
 
+    function isValidOptionalPhotoUrl(url) {
+      return url is string && (
+        url.size() == 0 ||
+        (url.size() <= 500 && url.matches('^https://[^\\s]+$'))
+      );
+    }
+
+    function isValidUserAvatar(data) {
+      return data.keys().hasAll(['dataUrl', 'updatedAt']) &&
+        data.keys().hasOnly(['dataUrl', 'updatedAt']) &&
+        data.dataUrl is string &&
+        data.dataUrl.size() >= 1 &&
+        data.dataUrl.size() <= 40000 &&
+        data.dataUrl.matches('^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$') &&
+        data.updatedAt is timestamp;
+    }
+
     // --- Entity Validation Blueprints (NO existing()/diff() inside!) ---
     function isValidUserProfile(data, userId) {
       return data.keys().hasAll([
@@ -131,8 +148,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'userId', 'displayName', 'email', 'phone', 'altPhone',
-          'customerType', 'gstin', 'defaultCity', 'defaultArea', 'defaultAddress', 'defaultPincode',
-          'isRegistered', 'membershipPlan',
+          'customerType', 'gstin', 'defaultState', 'defaultCity', 'defaultArea', 'defaultAddress', 'defaultPincode',
+          'photoUrl', 'isRegistered', 'membershipPlan',
           'notifyBookingConfirm', 'notifyWasherAssigned', 'notifyWashProgress',
           'notifyInvoiceReady', 'notifyReminders', 'notifyWhatsApp', 'notifySms', 'notifyBrowserPush',
           'createdAt', 'updatedAt'
@@ -145,10 +162,12 @@ service cloud.firestore {
         isValidOptionalPhone(data.altPhone) &&
         data.customerType in ['residential', 'society', 'commercial'] &&
         isValidOptionalGstin(data.gstin) &&
+        (!('defaultState' in data) || isValidOptionalState(data.defaultState)) &&
         isValidCityName(data.defaultCity) &&
         data.defaultArea is string && data.defaultArea.size() <= 80 &&
         data.defaultAddress is string && data.defaultAddress.size() <= 240 &&
         isValidOptionalPincode(data.defaultPincode) &&
+        (!('photoUrl' in data) || isValidOptionalPhotoUrl(data.photoUrl)) &&
         data.isRegistered is bool &&
         isValidId(data.membershipPlan) &&
         data.notifyBookingConfirm is bool &&
@@ -600,8 +619,8 @@ service cloud.firestore {
             request.auth.uid == userId && (
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'displayName', 'phone', 'altPhone', 'customerType', 'gstin',
-                'defaultCity', 'defaultArea', 'defaultAddress', 'defaultPincode',
-                'isRegistered', 'updatedAt'
+                'defaultState', 'defaultCity', 'defaultArea', 'defaultAddress', 'defaultPincode',
+                'photoUrl', 'isRegistered', 'updatedAt'
               ]) ||
               incoming().diff(existing()).affectedKeys().hasOnly([
                 'notifyBookingConfirm', 'notifyWasherAssigned', 'notifyWashProgress',
@@ -622,36 +641,53 @@ service cloud.firestore {
         );
 
       allow delete: if isAdmin();
+
+      // --- Subcollection: /users/{userId}/media/{mediaId} (Owner-only profile photo thumbnail) ---
+      match /media/{mediaId} {
+        allow get: if isValidId(userId) && mediaId == 'avatar' && isVerified() && (
+          request.auth.uid == userId || isAdmin()
+        );
+        allow list: if false;
+
+        allow create: if isVerified() &&
+          isValidId(userId) &&
+          mediaId == 'avatar' &&
+          request.auth.uid == userId &&
+          isValidUserAvatar(incoming()) &&
+          incoming().updatedAt == request.time;
+
+        allow update: if isVerified() &&
+          isValidId(userId) &&
+          mediaId == 'avatar' &&
+          request.auth.uid == userId &&
+          isValidUserAvatar(incoming()) &&
+          incoming().updatedAt == request.time;
+
+        allow delete: if isValidId(userId) && mediaId == 'avatar' && isVerified() && (
+          request.auth.uid == userId || isAdmin()
+        );
+      }
     }
 
-    // --- Collection: /garages/{garageId} (Multi-Garage Setup) ---
+    // --- Collection: /garages/{garageId} (Admin-managed; customers cannot add/register garages) ---
     match /garages/{garageId} {
       allow get: if isValidId(garageId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
       allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
 
-      allow create: if isVerified() &&
+      allow create: if isAdmin() &&
         isValidId(garageId) &&
         isValidGarage(incoming()) &&
-        incoming().ownerId == request.auth.uid &&
         incoming().createdAt == request.time &&
         incoming().updatedAt == request.time;
 
-      allow update: if isVerified() &&
+      allow update: if isAdmin() &&
         isValidId(garageId) &&
         isValidGarage(incoming()) &&
         incoming().ownerId == existing().ownerId &&
         incoming().createdAt == existing().createdAt &&
-        incoming().updatedAt == request.time && (
-          isAdmin() || (
-            existing().ownerId == request.auth.uid &&
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'name', 'garageType', 'city', 'area', 'address',
-              'pincode', 'parkingBay', 'waterAccess', 'isDefault', 'updatedAt'
-            ])
-          )
-        );
+        incoming().updatedAt == request.time;
 
-      allow delete: if isValidId(garageId) && isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow delete: if isValidId(garageId) && isAdmin();
     }
 
     // --- Collection: /vehicles/{vehicleId} ---

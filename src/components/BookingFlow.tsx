@@ -139,7 +139,7 @@ export function BookingFlow({
     userProfile?.defaultPincode || INDIAN_CITIES.Bengaluru.samplePincode,
   );
   const [locationState, setLocationState] = useState(
-    DEFAULT_STATE_FOR_CITY[initialCity] || '',
+    userProfile?.defaultState || DEFAULT_STATE_FOR_CITY[initialCity] || '',
   );
   const [city, setCity] = useState<string>(initialCity);
   const [area, setArea] = useState(userProfile?.defaultArea || INDIAN_CITIES.Bengaluru.areas[0]);

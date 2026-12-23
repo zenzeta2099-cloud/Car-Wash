@@ -206,13 +206,20 @@ export interface UserProfile extends NotificationPrefs {
   altPhone: string;
   customerType: CustomerType;
   gstin: string;
+  defaultState?: string;
   defaultCity: string;
   defaultArea: string;
   defaultAddress: string;
   defaultPincode: string;
+  photoUrl?: string;
   isRegistered: boolean;
   membershipPlan: MembershipPlanId;
   createdAt: Timestamp;
+  updatedAt: Timestamp;
+}
+
+export interface UserAvatar {
+  dataUrl: string;
   updatedAt: Timestamp;
 }
 

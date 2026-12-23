@@ -12,10 +12,12 @@
         "altPhone": { "type": "string", "maxLength": 15 },
         "customerType": { "type": "string", "enum": ["residential", "society", "commercial"] },
         "gstin": { "type": "string", "maxLength": 15 },
+        "defaultState": { "type": "string", "maxLength": 60 },
         "defaultCity": { "type": "string", "minLength": 2, "maxLength": 60 },
         "defaultArea": { "type": "string", "maxLength": 80 },
         "defaultAddress": { "type": "string", "maxLength": 240 },
         "defaultPincode": { "type": "string", "maxLength": 6 },
+        "photoUrl": { "type": "string", "maxLength": 500 },
         "isRegistered": { "type": "boolean" },
         "membershipPlan": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "notifyBookingConfirm": { "type": "boolean" },
@@ -37,6 +39,16 @@
         "notifyInvoiceReady", "notifyReminders", "notifyWhatsApp", "notifySms", "notifyBrowserPush",
         "createdAt", "updatedAt"
       ]
+    },
+    "UserAvatar": {
+      "title": "UserAvatar",
+      "description": "Compact compressed profile photo thumbnail stored separately from the main user profile document and restricted to the account owner and Admin.",
+      "type": "object",
+      "properties": {
+        "dataUrl": { "type": "string", "minLength": 1, "maxLength": 40000, "pattern": "^data:image/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["dataUrl", "updatedAt"]
     },
     "Garage": {
       "title": "Garage",
@@ -306,9 +318,13 @@
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Private customer registration profile, GSTIN, membership plan, and notification settings."
     },
+    "/users/{userId}/media/{mediaId}": {
+      "schema": { "$ref": "#/entities/UserAvatar" },
+      "description": "Private compressed customer profile photo thumbnail (mediaId 'avatar'), readable/writable only by owner (and readable by Admin)."
+    },
     "/garages/{garageId}": {
       "schema": { "$ref": "#/entities/Garage" },
-      "description": "Named parking garages owned by a customer for multi-garage management."
+      "description": "Named parking garages managed by Admin and assigned to customers (customers cannot create or register garages)."
     },
     "/vehicles/{vehicleId}": {
       "schema": { "$ref": "#/entities/Vehicle" },
